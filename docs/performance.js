@@ -956,20 +956,23 @@ function giltCouponsTo(reg, iso) {
     });
     return n;
 }
-function buildInterpolatedSeries({ ledger, resolvedPricesMap, giltSnaps, giltHistory, registry, todayPx, todayStr }) {
+function buildInterpolatedSeries({ ledger, resolvedPricesMap, proxyMeta, giltSnaps, giltHistory, registry, todayPx, todayStr }) {
     const pts = {};
+    // A real price history is left alone. computeResolvedPrices also gives every unpriced ticker a 'tx-derived' series (its
+    // trade prices, held flat between trades), which is exactly what this replaces, so that one does not count.
+    const hasReal = tk => !!(resolvedPricesMap[tk] && resolvedPricesMap[tk].length && !(proxyMeta && proxyMeta[tk] && proxyMeta[tk].synthetic));
     const add = (tk, d, px) => { if (Number.isFinite(px) && px > 0) (pts[tk] = pts[tk] || {})[d] = px; };
     const hist = (giltHistory && giltHistory.px) || {};
     const fromHistory = tk => hist[tk] && Object.keys(hist[tk]).length >= 2 && registry && registry[tk];
     for (const t of ledger || []) {
         const tk = t.instrument && t.instrument.ticker;
-        if (!tk || tk === 'UNTICKERED' || (resolvedPricesMap[tk] && resolvedPricesMap[tk].length) || fromHistory(tk)) continue;
+        if (!tk || tk === 'UNTICKERED' || hasReal(tk) || fromHistory(tk)) continue;
         if (!(t.category === 'buy' || t.category === 'sell' || t.category === 'transfer_in' || t.category === 'transfer_out')) continue;
         const q = Math.abs(parseFloat(String(t.quantity || '').replace(/,/g, '')) || 0), v = Math.abs(Number(t.value));
         if (q > 0 && v > 0) add(tk, fmtDate(t.parsedDate), v / q);
     }
     for (const tk of Object.keys(hist)) {
-        if (!fromHistory(tk) || (resolvedPricesMap[tk] && resolvedPricesMap[tk].length)) continue;
+        if (!fromHistory(tk) || hasReal(tk)) continue;
         const reg = registry[tk], half = (Number(reg.couponRate) || 0) / 2;
         const known = {};      // date -> { dirty per £100, ex }
         for (const [d, e] of Object.entries(hist[tk])) if (e && Number.isFinite(e.dirty) && d <= todayStr) known[d] = { dirty: e.dirty, ex: !!e.ex };
