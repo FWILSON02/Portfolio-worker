@@ -122,12 +122,18 @@ const EXCHANGE_CALENDARS = {
         ]),
     },
     KRX: {
-        years: [2026],
+        // 2027 from the published public-holiday calendar (substitute days included) plus the usual 31 Dec closure; KRX had not
+        // published its own 2027 list yet (Dec 2026). Constitution Day is a holiday again from 2026 (KRX closed 17 Jul 2026).
+        years: [2026, 2027],
         holidays: new Set([
             '2026-01-01', '2026-02-16', '2026-02-17', '2026-02-18', '2026-03-02',
-            '2026-05-01', '2026-05-05', '2026-05-25', '2026-06-03', '2026-08-17',
+            '2026-05-01', '2026-05-05', '2026-05-25', '2026-06-03', '2026-07-17', '2026-08-17',
             '2026-09-24', '2026-09-25', '2026-10-05', '2026-10-09', '2026-12-25',
             '2026-12-31',
+            '2027-01-01', '2027-02-08', '2027-02-09', '2027-03-01', '2027-05-03',
+            '2027-05-05', '2027-05-13', '2027-07-19', '2027-08-16', '2027-09-14',
+            '2027-09-15', '2027-09-16', '2027-10-04', '2027-10-11', '2027-12-27',
+            '2027-12-31',
         ]),
     },
     EUREX: {
@@ -455,7 +461,8 @@ function gyParseBondPrice(o, requestedISO) {
     let session = m[1] < requestedISO ? m[1] : requestedISO;
     while (_gyDow(session) === 0 || _gyDow(session) === 6) session = _gyAddDays(session, -1);
     return { session, dirty, asOf: m[0].replace('T', ' '), isin: String(o.isin_code || '').trim(), maturity: String(o.maturity_date || '').slice(0, 10),
-             coupon: o.coupon != null ? Number(o.coupon) : NaN };   // coupon in percent, e.g. 0.125
+             coupon: o.coupon != null ? Number(o.coupon) : NaN,     // coupon in percent, e.g. 0.125
+             ex: Number(o.accrued_days) < 0 };                       // inside the ex-dividend period: the next coupon is already off the price
 }
 // For each gilt: its latest price (asked for today's London date) and the close of the session before that price's
 // session. Returns { ok, accepted:{TK:{cur, prev}}, rejected:[{ticker,reason}] } or { ok:false, error }. `prev` is null when
@@ -494,6 +501,85 @@ async function fetchGiltsyieldPrices(tickers, signal, nowMs) {
     }));
     if (!Object.keys(accepted).length && firstError) return { ok: false, error: firstError };
     return { ok: true, accepted, rejected };
+}
+
+// ── Gilt price history for the chart's All line ─────────────────────────────────────────────────────────────────
+// giltsyield.com answers the same dated endpoint for past dates, so the All line values gilts at real prices: one per gilt
+// for every Friday it was held, plus each of its trade dates. Kept in their own store (the snapshot store above keeps only
+// GY_KEEP_SESSIONS). A price from the last GY_HIST_RECHECK_DAYS is asked for again on later runs, because giltsyield.com
+// revises recent prices; older ones are final. A gilt giltsyield.com does not know (or whose price names a different gilt)
+// is left out, and the chart draws a straight line between its trade prices instead.
+const GY_HIST_KEY = 'giltsyield_history_v1';
+const GY_HIST_RECHECK_DAYS = 14;
+const GY_HIST_MAX_REQUESTS = 400;      // per run; a long history fills in over a few app opens
+const GY_HIST_MIN_INTERVAL_MS = 10 * 60 * 1000;
+function loadGyHistory() {
+    try { const o = JSON.parse(localStorage.getItem(GY_HIST_KEY) || 'null'); if (o && o.v === 1 && o.px && typeof o.px === 'object') { o.meta = o.meta || {}; return o; } }
+    catch {}
+    return { v: 1, px: {}, meta: {} };
+}
+function saveGyHistory(h) { try { localStorage.setItem(GY_HIST_KEY, JSON.stringify(h)); } catch {} }
+// The dates to price: { TK: ['YYYY-MM-DD', …] } — each trade date and every Friday from the first trade until the gilt was
+// sold or redeemed (or today, while still held). Only gilts with a registry entry (so a coupon and maturity to check against).
+function gyHistoryWanted(rows, todayISO) {
+    const by = {};
+    for (const t of rows || []) {
+        const tk = t.instrument && t.instrument.ticker;
+        if (!tk || !GILT_LADDER_REGISTRY[tk] || !(t.parsedDate instanceof Date) || isNaN(t.parsedDate)) continue;
+        if (!(t.category === 'buy' || t.category === 'sell' || t.category === 'transfer_in' || t.category === 'transfer_out')) continue;
+        const q = parseFloat(String(t.quantity || '').replace(/,/g, '')) || 0;
+        const g = by[tk] || (by[tk] = { trades: [], net: 0 });
+        g.trades.push(fmtDate(t.parsedDate));
+        g.net += (t.category === 'buy' || t.category === 'transfer_in') ? q : -q;
+    }
+    const out = {};
+    for (const [tk, g] of Object.entries(by)) {
+        g.trades.sort();
+        const from = g.trades[0], to = g.net > 0.5 ? todayISO : g.trades[g.trades.length - 1];
+        const want = new Set(g.trades.filter(d => d <= todayISO));
+        const d = new Date(from + 'T12:00:00Z');
+        while (d.getUTCDay() !== 5) d.setUTCDate(d.getUTCDate() + 1);
+        for (; fmtDate(d) <= to; d.setUTCDate(d.getUTCDate() + 7)) want.add(fmtDate(d));
+        out[tk] = Array.from(want).sort();
+    }
+    return out;
+}
+// Fetches what `wanted` lacks (and re-asks recent dates). Each price is stored under the session it is from (updated_at), so
+// a holiday's request lands on the day before. Returns the new store; never throws.
+async function fetchGiltHistory(wanted, hist, nowMs, signal) {
+    const key = getGyApiKey();
+    const h = { v: 1, px: Object.assign({}, hist && hist.px), meta: Object.assign({}, hist && hist.meta) };
+    if (!key) return h;
+    const todayISO = _gyLondon(nowMs).date;
+    const recheck = fmtDate(new Date(nowMs - GY_HIST_RECHECK_DAYS * 864e5));
+    const bad = Object.assign({}, h.meta.bad);
+    const jobs = [];
+    for (const [tk, dates] of Object.entries(wanted || {})) {
+        if (bad[tk] && nowMs - bad[tk].at < 7 * 864e5) continue;
+        const have = h.px[tk] || {};
+        const asked = new Set(Object.values(have).map(e => e.req));
+        for (const d of dates) if (d >= recheck || !(have[d] || asked.has(d))) jobs.push([tk, d]);
+    }
+    jobs.splice(GY_HIST_MAX_REQUESTS);
+    const one = async (tk, iso) => {
+        const url = 'https://giltsyield.com/api/bond/price/' + encodeURIComponent(tk) + '/' + iso + '/?apikey=' + encodeURIComponent(key);
+        const res = await proxyFetch(url, signal, { purpose: 'gilt history', allowHttpError: true });
+        if (res.status === 404) { bad[tk] = { at: nowMs, reason: 'giltsyield.com does not list it' }; return; }
+        if (!res.ok) return;
+        let o; try { o = JSON.parse(await res.text()); } catch { return; }
+        const m = gyParseBondPrice(o, iso);
+        if (m.error) return;
+        const why = gyCheckAgainstRegistry(m, GILT_LADDER_REGISTRY[tk]);
+        if (why) { bad[tk] = { at: nowMs, reason: why }; return; }
+        if (m.session > todayISO) return;
+        h.px[tk] = Object.assign({}, h.px[tk], { [m.session]: { dirty: m.dirty, ex: !!m.ex, req: iso } });
+    };
+    let i = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => {
+        while (i < jobs.length) { const [tk, d] = jobs[i++]; if (bad[tk]) continue; try { await one(tk, d); } catch (e) {} }
+    }));
+    h.meta = Object.assign({}, h.meta, { lastRun: nowMs, bad, pending: jobs.length >= GY_HIST_MAX_REQUESTS });
+    return h;
 }
 
 // ── Gilt registry from the ledger ─────────────────────────────────────────────────────────────────────────────

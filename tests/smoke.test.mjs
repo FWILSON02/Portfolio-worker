@@ -128,6 +128,11 @@ test('every screen renders with data, with no errors', { skip: !playwright && 'P
     // Investments: the account's holdings sheet.
     await tab('Investments');
     assert.ok((await page.locator('body').innerText()).includes('SPXT'), 'the chart should name its benchmark SPXT');
+    // The chart's All | Sub toggle: All puts the excluded holdings (gilts, funds) in, and Sub goes back.
+    await page.locator('[data-chart-scope] button', { hasText: 'All' }).click();
+    await settle(1200); await check('chart All');
+    await page.locator('[data-chart-scope] button', { hasText: 'Sub' }).click();
+    await settle(); await check('chart Sub');
 
     // The £ chart's move (top right) is the table's range, also after the press ends: From start, then Custom. Each press
     // ends with the mouse off the chart, as a lifted finger would be (a mouse still over the chart keeps scrubbing).

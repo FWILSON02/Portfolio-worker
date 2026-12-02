@@ -1207,7 +1207,7 @@ function SegmentedControl({ options, value, onChange, fill }) {
     );
 }
 
-const PortfolioChart = React.memo(function PortfolioChart({ data, timeframe, setTimeframe, mode, setMode, privacyMode, spxLatestPrice, spxSessionDate, contribFn }) {
+const PortfolioChart = React.memo(function PortfolioChart({ data, timeframe, setTimeframe, mode, setMode, privacyMode, spxLatestPrice, spxSessionDate, contribFn, scope, setScope }) {
     const [scrubIdx, setScrubIdx] = React.useState(null);
     // The pop-out stays on the last pressed day after the finger lifts, so it can be read. It goes when the page scrolls,
     // a tap lands anywhere off the chart, or the timeframe or mode changes.
@@ -2023,6 +2023,19 @@ const PortfolioChart = React.memo(function PortfolioChart({ data, timeframe, set
                         )
                     )
                 ),
+
+            // All | Sub (top-left overlay, level with the move chip it changes): All puts gilts, money-market and bond funds in;
+            // Sub is the line as it has always been. Small, so it sits in the space above the line.
+            hasData && setScope && React.createElement('div', { 'data-chart-scope': '',
+                    // Taps here belong to the toggle, not the chart underneath (no scrub, no pinned pop-out).
+                    onTouchStart: e => e.stopPropagation(), onTouchMove: e => e.stopPropagation(), onTouchEnd: e => e.stopPropagation(),
+                    onMouseMove: e => e.stopPropagation(), onClick: e => e.stopPropagation(), style: { position: 'absolute', top: 0, left: 0, display: 'flex',
+                    background: 'rgba(0,0,0,0.3)', borderRadius: 7, padding: 2, gap: 2 } },
+                [{ id: 'all', label: 'All' }, { id: 'equity', label: 'Sub' }].map(o => React.createElement('button', {
+                    key: o.id, onClick: () => setScope(o.id),
+                    style: { border: 'none', borderRadius: 5, padding: '3px 8px', fontFamily: sys, fontSize: 11, fontWeight: 600, cursor: 'pointer',
+                             background: o.id === scope ? 'rgba(255,255,255,0.10)' : 'transparent', color: o.id === scope ? C.white : C.zinc600 }
+                }, o.label))),
 
             // Period return chip (top-right overlay). Left out while several holdings are drawn: one figure could not say
             // which line it belongs to (the table's Held return and the pop-out give each one's).

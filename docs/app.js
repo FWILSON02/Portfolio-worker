@@ -1830,6 +1830,39 @@ function PortfolioApp() {
                 liveQuoteSessionDates,
                 liveDailyCloses }), [activeHoldings, livePrices, liveDailyCloses, liveQuoteChecks, gbpusdRate, tickerCurrencyMap, prices, liveStatus, liveAt, liveQuoteSessionDates, giltLadderState]);
 
+        // ── The chart's All | Sub toggle. Sub is the line as it has always been. All runs the same engines on the whole ledger, with
+        // gilts, money-market and bond funds as holdings priced by buildInterpolatedSeries (gilts from their giltsyield.com
+        // history, fetched the first time All is shown). Only computed while All is shown.
+        const [chartScope, setChartScope] = React.useState('equity');
+        const [giltHistory, setGiltHistory] = React.useState(() => loadGyHistory());
+        const giltHistInFlight = React.useRef(false);
+        React.useEffect(() => {
+            if (chartScope !== 'all' || giltHistInFlight.current || !enriched.length || !getGyApiKey() || !getWorkerUrl()) return;
+            const h0 = loadGyHistory(), now = Date.now();
+            if (h0.meta.lastRun && now - h0.meta.lastRun < GY_HIST_MIN_INTERVAL_MS && !h0.meta.pending) return;
+            giltHistInFlight.current = true;
+            fetchGiltHistory(gyHistoryWanted(enriched, _gyLondon(now).date), h0, now)
+                .then(h => { saveGyHistory(h); setGiltHistory(h); })
+                .catch(() => {})
+                .finally(() => { giltHistInFlight.current = false; });
+        }, [chartScope, enriched]);
+        const allChart = useMemo(() => {
+            if (chartScope !== 'all') return null;
+            const todayPx = {};
+            for (const h of ledgerHoldingsWithDelta || []) {
+                const u = Number(h.units), mv = Number(h.marketValue);
+                if (u > 0 && mv > 0) todayPx[h.ticker] = mv / u;
+            }
+            const pm = Object.assign({}, resolvedPricesMap, buildInterpolatedSeries({ ledger: enriched, resolvedPricesMap,
+                giltSnaps: giltMarket && giltMarket.snaps, giltHistory, registry: GILT_LADDER_REGISTRY, todayPx, todayStr: fmtDate(today) }));
+            const tl = computePortfolioTimeline({ weeklyDates, resolvedPricesMap: pm, perfLedger: enriched, gbpusdRate, tickerCurrencyMap });
+            const bt = computeBenchmarkTimeline({ portfolioTimeline: tl, resolvedPricesMap: pm });
+            const ct = computeConsolidatedTimeline({ portfolioTimeline: tl, restrictedTimeline });
+            const pc = computePerformanceChart({ benchmarkTimeline: bt, spxGbpSeries, perfLedger: enriched, consolidatedTimeline: ct });
+            let steps = null; try { steps = buildContribSteps(pc, bt, enriched); } catch (e) {}
+            return { performanceChart: pc, contribFn: makeContribRange(steps, 5) };
+        }, [chartScope, enriched, resolvedPricesMap, giltMarket, giltHistory, ledgerHoldingsWithDelta, weeklyDates, gbpusdRate, tickerCurrencyMap, restrictedTimeline, spxGbpSeries, today]);
+
         // The latest trading session any holding (ledger or custody) has reached. A holding on an earlier session has its
         // Today held back (withLatestSessionToday) so figures from different sessions are never blended. See latestTodaySession.
         const latestSession = useMemo(
@@ -3193,7 +3226,7 @@ function PortfolioApp() {
             const L = masterPortfolio.ledger;
             // The chart leaves gilts out (see perfLedger), so take the gilt sleeve out of today's figures too.
             if (L && L.todayAbsChange != null && Number.isFinite(L.todayAbsChange) && L.totalValue != null)
-                return excludeGiltsFromToday({ abs: L.todayAbsChange, pct: L.todayPctChange, totalValue: L.totalValue }, excludedSleeve);
+                return excludeGiltsFromToday({ abs: L.todayAbsChange, pct: L.todayPctChange, totalValue: L.totalValue }, chartScope === 'all' ? null : excludedSleeve);
             const none = { abs: null, pct: null, totalValue: null };
             if (!todayPnlSnapshot || !todayPnlSnapshot.sessionDate) return none;
             const effDate = getEffectivePnlSessionDateStr(liveAt, getCurrentPnlSessionDateStr()) || getCurrentPnlSessionDateStr();
@@ -3201,8 +3234,8 @@ function PortfolioApp() {
             const sn = todayPnlSnapshot;   // snapshots from before custody joined the portfolio carry ledger-only figures already
             return excludeGiltsFromToday({ abs: sn.ledgerTodayAbsChange != null ? sn.ledgerTodayAbsChange : sn.todayAbsChange,
                      pct: sn.ledgerTodayPctChange !== undefined ? sn.ledgerTodayPctChange : sn.todayPctChange,
-                     totalValue: sn.ledgerTotalValue != null ? sn.ledgerTotalValue : sn.totalValue }, excludedSleeve);
-        }, [masterPortfolio, todayPnlSnapshot, liveAt, excludedSleeve]);
+                     totalValue: sn.ledgerTotalValue != null ? sn.ledgerTotalValue : sn.totalValue }, chartScope === 'all' ? null : excludedSleeve);
+        }, [masterPortfolio, todayPnlSnapshot, liveAt, excludedSleeve, chartScope]);
 
         // Latest raw SPX index level for the chart legend.
         // Read from resolvedPricesMap['^GSPC'] directly (last finite entry) rather than
@@ -3223,9 +3256,9 @@ function PortfolioApp() {
                 today,
                 chartTimeframe,
                 chartTodayPnl,
-                performanceChart,
+                performanceChart: allChart ? allChart.performanceChart : performanceChart,
                 liveAt,
-                liveQuoteSessionDates }), [performanceChart, chartTimeframe, masterPortfolio, today, liveAt, livePrices, liveDailyCloses, liveQuoteSessionDates, todayPnlSnapshot, chartTodayPnl]);
+                liveQuoteSessionDates }), [performanceChart, allChart, chartTimeframe, masterPortfolio, today, liveAt, livePrices, liveDailyCloses, liveQuoteSessionDates, todayPnlSnapshot, chartTodayPnl]);
 
         // Money-weighted view of the chart window: gain in pounds, XIRR (only for windows of a year or more), and what the
         // same start value and deposits would be worth in the S&P 500 (in GBP).
@@ -3860,7 +3893,8 @@ function PortfolioApp() {
                         setMode: setChartMode,
                         spxLatestPrice: latestSPXNative,
                         spxSessionDate: liveQuoteSessionDates && liveQuoteSessionDates['^GSPC'],
-                        contribFn: contribForRange,
+                        contribFn: allChart ? allChart.contribFn : contribForRange,
+                        scope: chartScope, setScope: setChartScope,
                     })
                 ),
 

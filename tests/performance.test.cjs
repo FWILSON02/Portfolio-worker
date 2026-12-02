@@ -51,3 +51,37 @@ test('weekly dates end on a weekday and start at inception', () => {
     assert.equal(dates[dates.length - 1], '2025-03-12');
     assert.ok(dates.every((d, i) => i === 0 || d > dates[i - 1]), 'dates ascend');
 });
+
+test('All line: a holding with no history is a straight line between its trade prices and today', () => {
+    const tr = (d, cat, q, v) => ({ instrument: { ticker: 'XMM' }, category: cat, quantity: String(q), value: v, parsedDate: new Date(d + 'T00:00:00Z') });
+    const out = app.buildInterpolatedSeries({ ledger: [tr('2025-01-01', 'buy', 100, -100), tr('2025-01-11', 'sell', 50, 60)],
+        resolvedPricesMap: {}, todayPx: {}, todayStr: '2025-01-20' });
+    const at = d => out.XMM.find(r => r.date === d).close;
+    assert.equal(at('2025-01-01'), 1);
+    assert.ok(Math.abs(at('2025-01-06') - 1.1) < 1e-9);
+    assert.equal(at('2025-01-11'), 1.2);
+    assert.equal(at('2025-01-20'), 1.2);          // flat after the last known price
+});
+
+test('All line: a gilt is priced from its giltsyield history, with coupons put back (total return)', () => {
+    const registry = { TGX: { couponRate: 0.01, maturityDate: '2030-06-30', couponMonths: [6, 12], couponDays: [30, 31] } };
+    const giltHistory = { px: { TGX: {
+        '2025-06-13': { dirty: 99.0, ex: false },
+        '2025-06-27': { dirty: 98.6, ex: true },    // ex-dividend: the 30 Jun coupon (0.5 per £100) is off the price
+        '2025-07-04': { dirty: 98.6, ex: false },
+    } } };
+    const out = app.buildInterpolatedSeries({ ledger: [], resolvedPricesMap: {}, giltHistory, registry, todayPx: {}, todayStr: '2025-07-04' });
+    const at = d => out.TGX.find(r => r.date === d).close;
+    assert.ok(Math.abs(at('2025-07-04') - 0.986) < 1e-9);      // the latest price is the market's
+    assert.ok(Math.abs(at('2025-06-27') - 0.986) < 1e-9);      // already ex: no adjustment, so no fake fall at the ex date
+    assert.ok(Math.abs(at('2025-06-13') - 0.985) < 1e-9);      // before ex: lowered by the coupon
+});
+
+test('All line: gilt history asks for every Friday held and each trade date', () => {
+    const reg = app.GILT_LADDER_REGISTRY;
+    reg.TGW = { couponRate: 0.01, maturityDate: '2030-01-01', couponMonths: [1, 7], couponDays: [1, 1] };
+    const t = (d, cat, q) => ({ instrument: { ticker: 'TGW' }, category: cat, quantity: String(q), parsedDate: new Date(d + 'T00:00:00Z') });
+    const w = app.gyHistoryWanted([t('2025-01-07', 'buy', 100), t('2025-01-22', 'sell', 100)], '2025-03-01');
+    assert.deepEqual(JSON.parse(JSON.stringify(w.TGW)), ['2025-01-07', '2025-01-10', '2025-01-17', '2025-01-22']);
+    delete reg.TGW;
+});
