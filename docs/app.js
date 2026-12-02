@@ -1830,9 +1830,22 @@ function PortfolioApp() {
                 liveQuoteSessionDates,
                 liveDailyCloses }), [activeHoldings, livePrices, liveDailyCloses, liveQuoteChecks, gbpusdRate, tickerCurrencyMap, prices, liveStatus, liveAt, liveQuoteSessionDates, giltLadderState]);
 
-        // ── All-accounts chart (prototype): the same engines on the whole ledger, with gilts, money-market and bond funds
-        // as holdings priced by buildInterpolatedSeries. Only computed while the chart shows All.
+        // ── The chart's All | Sub toggle. Sub is the line as it has always been. All runs the same engines on the whole ledger, with
+        // gilts, money-market and bond funds as holdings priced by buildInterpolatedSeries (gilts from their giltsyield.com
+        // history, fetched the first time All is shown). Only computed while All is shown.
         const [chartScope, setChartScope] = React.useState('equity');
+        const [giltHistory, setGiltHistory] = React.useState(() => loadGyHistory());
+        const giltHistInFlight = React.useRef(false);
+        React.useEffect(() => {
+            if (chartScope !== 'all' || giltHistInFlight.current || !enriched.length || !getGyApiKey() || !getWorkerUrl()) return;
+            const h0 = loadGyHistory(), now = Date.now();
+            if (h0.meta.lastRun && now - h0.meta.lastRun < GY_HIST_MIN_INTERVAL_MS && !h0.meta.pending) return;
+            giltHistInFlight.current = true;
+            fetchGiltHistory(gyHistoryWanted(enriched, _gyLondon(now).date), h0, now)
+                .then(h => { saveGyHistory(h); setGiltHistory(h); })
+                .catch(() => {})
+                .finally(() => { giltHistInFlight.current = false; });
+        }, [chartScope, enriched]);
         const allChart = useMemo(() => {
             if (chartScope !== 'all') return null;
             const todayPx = {};
@@ -1841,14 +1854,14 @@ function PortfolioApp() {
                 if (u > 0 && mv > 0) todayPx[h.ticker] = mv / u;
             }
             const pm = Object.assign({}, resolvedPricesMap, buildInterpolatedSeries({ ledger: enriched, resolvedPricesMap,
-                giltSnaps: giltMarket && giltMarket.snaps, todayPx, todayStr: fmtDate(today) }));
+                giltSnaps: giltMarket && giltMarket.snaps, giltHistory, registry: GILT_LADDER_REGISTRY, todayPx, todayStr: fmtDate(today) }));
             const tl = computePortfolioTimeline({ weeklyDates, resolvedPricesMap: pm, perfLedger: enriched, gbpusdRate, tickerCurrencyMap });
             const bt = computeBenchmarkTimeline({ portfolioTimeline: tl, resolvedPricesMap: pm });
             const ct = computeConsolidatedTimeline({ portfolioTimeline: tl, restrictedTimeline });
             const pc = computePerformanceChart({ benchmarkTimeline: bt, spxGbpSeries, perfLedger: enriched, consolidatedTimeline: ct });
             let steps = null; try { steps = buildContribSteps(pc, bt, enriched); } catch (e) {}
             return { performanceChart: pc, contribFn: makeContribRange(steps, 5) };
-        }, [chartScope, enriched, resolvedPricesMap, giltMarket, ledgerHoldingsWithDelta, weeklyDates, gbpusdRate, tickerCurrencyMap, restrictedTimeline, spxGbpSeries, today]);
+        }, [chartScope, enriched, resolvedPricesMap, giltMarket, giltHistory, ledgerHoldingsWithDelta, weeklyDates, gbpusdRate, tickerCurrencyMap, restrictedTimeline, spxGbpSeries, today]);
 
         // The latest trading session any holding (ledger or custody) has reached. A holding on an earlier session has its
         // Today held back (withLatestSessionToday) so figures from different sessions are never blended. See latestTodaySession.

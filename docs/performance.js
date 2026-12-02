@@ -937,22 +937,61 @@ function computeChartData({ today, chartTimeframe, chartTodayPnl, performanceCha
     });
 }
 
-// ── All-accounts chart (prototype) ────────────────────────────────────────────────────────────────────────────────────
-// A daily £-per-unit series for each held instrument with no price history (gilts, money-market and bond funds). Known
-// points are each trade's own price (its £ value over its units, so a gilt's is dirty per £1 nominal), each stored
-// giltsyield close (dirty, per £100 nominal) and today's value from the holdings. Between known points the price is a
-// straight line; it is flat before the first. Instruments that already have a series are left alone.
-function buildInterpolatedSeries({ ledger, resolvedPricesMap, giltSnaps, todayPx, todayStr }) {
+// ── The chart's All line: prices for the holdings the Sub line leaves out ─────────────────────────────────────────────
+// A daily £-per-unit series for each held instrument with no Yahoo history (gilts, money-market and bond funds).
+// A gilt with a stored giltsyield.com history (fetchGiltHistory: weekly, plus its trade dates) is priced from it, plus the
+// recent stored closes and today's value. Those are dirty prices, which fall by the coupon on each ex-dividend date, and the
+// coupon is not in the ledger, so the series is adjusted the way Yahoo's adjusted closes are: each price before an
+// ex-dividend date is lowered by that coupon, so the latest price is the market's and the line shows total return.
+// Anything else (a fund, or a gilt giltsyield.com has no history for) gets its own trade prices (£ value over units)
+// and today's value. Between known prices the price is a straight line; before the first one it is flat.
+function giltCouponsTo(reg, iso) {
+    // Coupons paid on or before `iso` (counted from 2000; only differences are used).
+    if (!reg || !Array.isArray(reg.couponMonths)) return 0;
+    const mat = String(reg.maturityDate || '').slice(0, 10), y1 = +iso.slice(0, 4);
+    let n = 0;
+    for (let y = 2000; y <= y1; y++) reg.couponMonths.forEach((m, k) => {
+        const d = y + '-' + String(m).padStart(2, '0') + '-' + String(reg.couponDays[k]).padStart(2, '0');
+        if (d <= iso && (!mat || d <= mat)) n++;
+    });
+    return n;
+}
+function buildInterpolatedSeries({ ledger, resolvedPricesMap, giltSnaps, giltHistory, registry, todayPx, todayStr }) {
     const pts = {};
     const add = (tk, d, px) => { if (Number.isFinite(px) && px > 0) (pts[tk] = pts[tk] || {})[d] = px; };
+    const hist = (giltHistory && giltHistory.px) || {};
+    const fromHistory = tk => hist[tk] && Object.keys(hist[tk]).length >= 2 && registry && registry[tk];
     for (const t of ledger || []) {
         const tk = t.instrument && t.instrument.ticker;
-        if (!tk || tk === 'UNTICKERED' || (resolvedPricesMap[tk] && resolvedPricesMap[tk].length)) continue;
+        if (!tk || tk === 'UNTICKERED' || (resolvedPricesMap[tk] && resolvedPricesMap[tk].length) || fromHistory(tk)) continue;
         if (!(t.category === 'buy' || t.category === 'sell' || t.category === 'transfer_in' || t.category === 'transfer_out')) continue;
         const q = Math.abs(parseFloat(String(t.quantity || '').replace(/,/g, '')) || 0), v = Math.abs(Number(t.value));
         if (q > 0 && v > 0) add(tk, fmtDate(t.parsedDate), v / q);
     }
+    for (const tk of Object.keys(hist)) {
+        if (!fromHistory(tk) || (resolvedPricesMap[tk] && resolvedPricesMap[tk].length)) continue;
+        const reg = registry[tk], half = (Number(reg.couponRate) || 0) / 2;
+        const known = {};      // date -> { dirty per £100, ex }
+        for (const [d, e] of Object.entries(hist[tk])) if (e && Number.isFinite(e.dirty) && d <= todayStr) known[d] = { dirty: e.dirty, ex: !!e.ex };
+        const snaps = giltSnaps && giltSnaps[tk];
+        // Recent stored closes fill in the days between the Fridays. They don't say whether the gilt was ex-dividend, so they
+        // take that from the history price before them (the same coupon period).
+        const hDays = Object.keys(known).sort();
+        if (snaps) for (const [d, e] of Object.entries(snaps)) {
+            if (!e || !Number.isFinite(e.dirty) || d >= todayStr || known[d]) continue;
+            let j = hDays.length - 1; while (j >= 0 && hDays[j] > d) j--;
+            const p = j >= 0 ? hDays[j] : null;
+            known[d] = { dirty: e.dirty, ex: !!(p && known[p].ex && giltCouponsTo(reg, p) === giltCouponsTo(reg, d)) };
+        }
+        const days = Object.keys(known).sort();
+        // Coupons off the price by a date: those paid, plus the next one inside its ex-dividend period.
+        const off = d => giltCouponsTo(reg, d) + (known[d] && known[d].ex ? 1 : 0);
+        const ref = off(days[days.length - 1]);
+        for (const d of days) add(tk, d, known[d].dirty / 100 + half * (off(d) - ref));
+        if (todayPx && todayPx[tk]) add(tk, todayStr, todayPx[tk]);
+    }
     for (const tk of Object.keys(pts)) {
+        if (fromHistory(tk)) continue;
         const s = giltSnaps && giltSnaps[tk];
         if (s) for (const [d, e] of Object.entries(s)) if (e && Number.isFinite(e.dirty) && d < todayStr) add(tk, d, e.dirty / 100);
         if (todayPx && todayPx[tk]) add(tk, todayStr, todayPx[tk]);
@@ -964,10 +1003,11 @@ function buildInterpolatedSeries({ ledger, resolvedPricesMap, giltSnaps, todayPx
         const rows = [];
         for (let i = 0; i < k.length; i++) {
             const a = Date.parse(k[i]), pa = byD[k[i]];
-            const b = i + 1 < k.length ? Date.parse(k[i + 1]) : Math.max(a, Date.parse(todayStr));
-            const pb = i + 1 < k.length ? byD[k[i + 1]] : pa;
-            for (let t = a; t < b || (i + 1 === k.length && t <= b); t += DAY)
-                rows.push({ date: new Date(t).toISOString().slice(0, 10), close: pa + (pb - pa) * (b > a ? (t - a) / (b - a) : 0), est: true });
+            const last = i + 1 === k.length;
+            const b = last ? Math.max(a, Date.parse(todayStr)) : Date.parse(k[i + 1]);
+            const pb = last ? pa : byD[k[i + 1]];
+            for (let t = a; t < b || (last && t <= b); t += DAY)
+                rows.push({ date: new Date(t).toISOString().slice(0, 10), close: pa + (pb - pa) * (b > a ? (t - a) / (b - a) : 0) });
         }
         out[tk] = rows;
     }
