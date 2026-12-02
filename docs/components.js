@@ -1207,7 +1207,7 @@ function SegmentedControl({ options, value, onChange, fill }) {
     );
 }
 
-const PortfolioChart = React.memo(function PortfolioChart({ data, timeframe, setTimeframe, mode, setMode, privacyMode, spxLatestPrice, spxSessionDate, contribFn }) {
+const PortfolioChart = React.memo(function PortfolioChart({ data, timeframe, setTimeframe, mode, setMode, privacyMode, spxLatestPrice, spxSessionDate, contribFn, scope, setScope }) {
     const [scrubIdx, setScrubIdx] = React.useState(null);
     // The pop-out stays on the last pressed day after the finger lifts, so it can be read. It goes when the page scrolls,
     // a tap lands anywhere off the chart, or the timeframe or mode changes.
@@ -2050,6 +2050,9 @@ const PortfolioChart = React.memo(function PortfolioChart({ data, timeframe, set
                     background: 'transparent', color: C.zinc600, cursor: 'pointer',
                 }
             }, 'Analyse'),
+            // Equity: the line as it has always been. Total: gilts, money-market and bond funds in too (prototype).
+            setScope && React.createElement('div', { style: { marginLeft: 4 } },
+                React.createElement(SegmentedControl, { options: [{ id: 'equity', label: 'Equity' }, { id: 'all', label: 'Total' }], value: scope, onChange: setScope })),
             React.createElement('span', { style: { flex: 1 } }),
             // While holdings are drawn the portfolio is the dashed grey line, so it gets a key of its own beside the S&P's.
             portPath && React.createElement('svg', { width: 20, height: 6, style: { display: 'block', flexShrink: 0 } },

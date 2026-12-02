@@ -936,3 +936,40 @@ function computeChartData({ today, chartTimeframe, chartTodayPnl, performanceCha
         return out;
     });
 }
+
+// ── All-accounts chart (prototype) ────────────────────────────────────────────────────────────────────────────────────
+// A daily £-per-unit series for each held instrument with no price history (gilts, money-market and bond funds). Known
+// points are each trade's own price (its £ value over its units, so a gilt's is dirty per £1 nominal), each stored
+// giltsyield close (dirty, per £100 nominal) and today's value from the holdings. Between known points the price is a
+// straight line; it is flat before the first. Instruments that already have a series are left alone.
+function buildInterpolatedSeries({ ledger, resolvedPricesMap, giltSnaps, todayPx, todayStr }) {
+    const pts = {};
+    const add = (tk, d, px) => { if (Number.isFinite(px) && px > 0) (pts[tk] = pts[tk] || {})[d] = px; };
+    for (const t of ledger || []) {
+        const tk = t.instrument && t.instrument.ticker;
+        if (!tk || tk === 'UNTICKERED' || (resolvedPricesMap[tk] && resolvedPricesMap[tk].length)) continue;
+        if (!(t.category === 'buy' || t.category === 'sell' || t.category === 'transfer_in' || t.category === 'transfer_out')) continue;
+        const q = Math.abs(parseFloat(String(t.quantity || '').replace(/,/g, '')) || 0), v = Math.abs(Number(t.value));
+        if (q > 0 && v > 0) add(tk, fmtDate(t.parsedDate), v / q);
+    }
+    for (const tk of Object.keys(pts)) {
+        const s = giltSnaps && giltSnaps[tk];
+        if (s) for (const [d, e] of Object.entries(s)) if (e && Number.isFinite(e.dirty) && d < todayStr) add(tk, d, e.dirty / 100);
+        if (todayPx && todayPx[tk]) add(tk, todayStr, todayPx[tk]);
+    }
+    const out = {};
+    const DAY = 864e5;
+    for (const [tk, byD] of Object.entries(pts)) {
+        const k = Object.keys(byD).sort();
+        const rows = [];
+        for (let i = 0; i < k.length; i++) {
+            const a = Date.parse(k[i]), pa = byD[k[i]];
+            const b = i + 1 < k.length ? Date.parse(k[i + 1]) : Math.max(a, Date.parse(todayStr));
+            const pb = i + 1 < k.length ? byD[k[i + 1]] : pa;
+            for (let t = a; t < b || (i + 1 === k.length && t <= b); t += DAY)
+                rows.push({ date: new Date(t).toISOString().slice(0, 10), close: pa + (pb - pa) * (b > a ? (t - a) / (b - a) : 0), est: true });
+        }
+        out[tk] = rows;
+    }
+    return out;
+}
