@@ -85,3 +85,16 @@ test('All line: gilt history asks for every Friday held and each trade date', ()
     assert.deepEqual(JSON.parse(JSON.stringify(w.TGW)), ['2025-01-07', '2025-01-10', '2025-01-17', '2025-01-22']);
     delete reg.TGW;
 });
+
+test('All line: a gilt is not left on the flat trade-price series computeResolvedPrices gives unpriced tickers', () => {
+    // Regression (PR #136): every unpriced ticker already had a 'tx-derived' series, so the gilt was never re-priced and the
+    // All line and Analyse held its value at cost (Held return +0.0%).
+    const buy = { instrument: { ticker: 'TGY' }, category: 'buy', quantity: '1000', value: -900, parsedDate: new Date('2025-01-03T00:00:00Z') };
+    const { resolvedPricesMap, proxyMeta } = app.computeResolvedPrices({ prices: {}, enriched: [buy], tickerCurrencyMap: { TGY: 'GBP' },
+        gbpusdAt: () => 1.25, liveAt: null, livePrices: {}, liveQuoteSessionDates: {}, liveDailyCloses: {} });
+    assert.ok(resolvedPricesMap.TGY && proxyMeta.TGY.synthetic, 'the flat trade-price series exists');
+    const out = app.buildInterpolatedSeries({ ledger: [buy], resolvedPricesMap, proxyMeta, todayPx: { TGY: 0.95 }, todayStr: '2025-01-13' });
+    assert.ok(out.TGY, 'the gilt gets its own series');
+    assert.ok(Math.abs(out.TGY.find(r => r.date === '2025-01-08').close - 0.925) < 1e-9);
+    assert.equal(out.TGY[out.TGY.length - 1].close, 0.95);
+});

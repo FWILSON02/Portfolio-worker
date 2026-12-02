@@ -1853,7 +1853,7 @@ function PortfolioApp() {
                 const u = Number(h.units), mv = Number(h.marketValue);
                 if (u > 0 && mv > 0) todayPx[h.ticker] = mv / u;
             }
-            const pm = Object.assign({}, resolvedPricesMap, buildInterpolatedSeries({ ledger: enriched, resolvedPricesMap,
+            const pm = Object.assign({}, resolvedPricesMap, buildInterpolatedSeries({ ledger: enriched, resolvedPricesMap, proxyMeta,
                 giltSnaps: giltMarket && giltMarket.snaps, giltHistory, registry: GILT_LADDER_REGISTRY, todayPx, todayStr: fmtDate(today) }));
             const tl = computePortfolioTimeline({ weeklyDates, resolvedPricesMap: pm, perfLedger: enriched, gbpusdRate, tickerCurrencyMap });
             const bt = computeBenchmarkTimeline({ portfolioTimeline: tl, resolvedPricesMap: pm });
@@ -1861,7 +1861,7 @@ function PortfolioApp() {
             const pc = computePerformanceChart({ benchmarkTimeline: bt, spxGbpSeries, perfLedger: enriched, consolidatedTimeline: ct });
             let steps = null; try { steps = buildContribSteps(pc, bt, enriched); } catch (e) {}
             return { performanceChart: pc, contribFn: makeContribRange(steps, 5) };
-        }, [chartScope, enriched, resolvedPricesMap, giltMarket, giltHistory, ledgerHoldingsWithDelta, weeklyDates, gbpusdRate, tickerCurrencyMap, restrictedTimeline, spxGbpSeries, today]);
+        }, [chartScope, enriched, resolvedPricesMap, proxyMeta, giltMarket, giltHistory, ledgerHoldingsWithDelta, weeklyDates, gbpusdRate, tickerCurrencyMap, restrictedTimeline, spxGbpSeries, today]);
 
         // The latest trading session any holding (ledger or custody) has reached. A holding on an earlier session has its
         // Today held back (withLatestSessionToday) so figures from different sessions are never blended. See latestTodaySession.
