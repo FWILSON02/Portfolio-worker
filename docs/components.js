@@ -2024,6 +2024,19 @@ const PortfolioChart = React.memo(function PortfolioChart({ data, timeframe, set
                     )
                 ),
 
+            // All | Sub (top-left overlay, level with the move chip it changes): All puts gilts, money-market and bond funds in;
+            // Sub is the line as it has always been. Small, so it sits in the space above the line.
+            hasData && setScope && React.createElement('div', { 'data-chart-scope': '',
+                    // Taps here belong to the toggle, not the chart underneath (no scrub, no pinned pop-out).
+                    onTouchStart: e => e.stopPropagation(), onTouchMove: e => e.stopPropagation(), onTouchEnd: e => e.stopPropagation(),
+                    onMouseMove: e => e.stopPropagation(), onClick: e => e.stopPropagation(), style: { position: 'absolute', top: 0, left: 0, display: 'flex',
+                    background: 'rgba(0,0,0,0.3)', borderRadius: 7, padding: 2, gap: 2 } },
+                [{ id: 'all', label: 'All' }, { id: 'equity', label: 'Sub' }].map(o => React.createElement('button', {
+                    key: o.id, onClick: () => setScope(o.id),
+                    style: { border: 'none', borderRadius: 5, padding: '3px 8px', fontFamily: sys, fontSize: 11, fontWeight: 600, cursor: 'pointer',
+                             background: o.id === scope ? 'rgba(255,255,255,0.10)' : 'transparent', color: o.id === scope ? C.white : C.zinc600 }
+                }, o.label))),
+
             // Period return chip (top-right overlay). Left out while several holdings are drawn: one figure could not say
             // which line it belongs to (the table's Held return and the pop-out give each one's).
             hasData && extraLines.length === 0 && React.createElement('div', {
@@ -2050,9 +2063,6 @@ const PortfolioChart = React.memo(function PortfolioChart({ data, timeframe, set
                     background: 'transparent', color: C.zinc600, cursor: 'pointer',
                 }
             }, 'Analyse'),
-            // Equity: the line as it has always been. Total: gilts, money-market and bond funds in too (prototype).
-            setScope && React.createElement('div', { style: { marginLeft: 4 } },
-                React.createElement(SegmentedControl, { options: [{ id: 'equity', label: 'Equity' }, { id: 'all', label: 'Total' }], value: scope, onChange: setScope })),
             React.createElement('span', { style: { flex: 1 } }),
             // While holdings are drawn the portfolio is the dashed grey line, so it gets a key of its own beside the S&P's.
             portPath && React.createElement('svg', { width: 20, height: 6, style: { display: 'block', flexShrink: 0 } },
