@@ -1830,7 +1830,8 @@ function PortfolioApp() {
                 liveQuoteSessionDates,
                 liveDailyCloses }), [activeHoldings, livePrices, liveDailyCloses, liveQuoteChecks, gbpusdRate, tickerCurrencyMap, prices, liveStatus, liveAt, liveQuoteSessionDates, giltLadderState]);
 
-        // ── The chart's All | Sub toggle. Sub is the line as it has always been. All runs the same engines on the whole ledger, with
+        // ── The chart's All | Sub toggle. Sub is the line as it has always been. All runs the same engines on the whole ledger, cash included
+        // (so money waiting between a sale and a buy is not a dip, and the £ line is the accounts' value), with
         // gilts, money-market and bond funds as holdings priced by buildInterpolatedSeries (gilts from their giltsyield.com
         // history, fetched the first time All is shown). Only computed while All is shown.
         const [chartScope, setChartScope] = React.useState('equity');
@@ -1858,8 +1859,8 @@ function PortfolioApp() {
             const tl = computePortfolioTimeline({ weeklyDates, resolvedPricesMap: pm, perfLedger: enriched, gbpusdRate, tickerCurrencyMap });
             const bt = computeBenchmarkTimeline({ portfolioTimeline: tl, resolvedPricesMap: pm });
             const ct = computeConsolidatedTimeline({ portfolioTimeline: tl, restrictedTimeline });
-            const pc = computePerformanceChart({ benchmarkTimeline: bt, spxGbpSeries, perfLedger: enriched, consolidatedTimeline: ct });
-            let steps = null; try { steps = buildContribSteps(pc, bt, enriched); } catch (e) {}
+            const pc = computePerformanceChart({ benchmarkTimeline: bt, spxGbpSeries, perfLedger: enriched, consolidatedTimeline: ct, cashIn: true });
+            let steps = null; try { steps = buildContribSteps(pc, bt, enriched, true); } catch (e) {}
             return { performanceChart: pc, contribFn: makeContribRange(steps, 5) };
         }, [chartScope, enriched, resolvedPricesMap, proxyMeta, giltMarket, giltHistory, ledgerHoldingsWithDelta, weeklyDates, gbpusdRate, tickerCurrencyMap, restrictedTimeline, spxGbpSeries, today]);
 

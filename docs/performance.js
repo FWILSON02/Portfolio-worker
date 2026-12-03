@@ -502,7 +502,10 @@ function computeConsolidatedTimeline({ portfolioTimeline, restrictedTimeline }) 
     });
 }
 
-function computePerformanceChart({ benchmarkTimeline, spxGbpSeries, perfLedger, consolidatedTimeline }) {
+// cashIn (the chart's All line): uninvested cash is part of the investedAll line, so the line is the accounts' whole value. Its
+// flows are then the external ones (deposits, withdrawals, transfers in and out), as for `portfolio`; a buy or sale only moves
+// money between cash and a holding inside the line.
+function computePerformanceChart({ benchmarkTimeline, spxGbpSeries, perfLedger, consolidatedTimeline, cashIn }) {
     var _a, _b, _c;
     if (benchmarkTimeline.length === 0)
         return [];
@@ -570,7 +573,7 @@ function computePerformanceChart({ benchmarkTimeline, spxGbpSeries, perfLedger, 
             benchSeries[`bench_${b.id}`] = (px != null && base != null && base > 0) ? (px / base) * 100 : null;
         }
         const rp = restrictedChartPoint((compMap.get(row.date) || {}).planDetails, row.date);
-        const investedAllValue = investedValue + rp.total;
+        const investedAllValue = investedValue + (cashIn ? (row.cash || 0) : 0) + rp.total;
         if (i === 0) {
             const c0 = compMap.get(row.date) || {};
             investedAllAnchorValue = investedAllValue;
@@ -670,11 +673,12 @@ function computePerformanceChart({ benchmarkTimeline, spxGbpSeries, perfLedger, 
         }
         // investedAll: same step with the restricted positions in (see above).
         const rFl = restrictedChartFlows(prevRP, rp);
-        const prevInvestedAllValue = prevInvestedValue + prevRP.total;
-        const investedAllDenom = prevInvestedAllValue + weightedInvestedCF;
+        const prevInvestedAllValue = prevInvestedValue + (cashIn ? (prev.cash || 0) : 0) + prevRP.total;
+        const allNetCF = cashIn ? netCF : netInvestedCF, allWCF = cashIn ? weightedCF : weightedInvestedCF;
+        const investedAllDenom = prevInvestedAllValue + allWCF;
         let investedAllR = 0;
         if (investedAllDenom > 1) {
-            investedAllR = (investedAllValue - prevInvestedAllValue - netInvestedCF - rFl.total) / investedAllDenom;
+            investedAllR = (investedAllValue - prevInvestedAllValue - allNetCF - rFl.total) / investedAllDenom;
             if (investedAllR < -0.5) investedAllR = -0.5;
             if (investedAllR > 0.5) investedAllR = 0.5;
         }

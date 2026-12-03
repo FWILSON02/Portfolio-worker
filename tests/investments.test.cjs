@@ -142,3 +142,36 @@ test('history refresh: tickers that failed stay pending for a retry the same day
     assert.equal(app.historyRefreshDue(noon + DAY), true);
     assert.deepEqual(plain(app.historyRefreshPending(noon + DAY)), []);
 });
+
+// 3 Dec 2026: the All line left uninvested cash out, so £139k sat outside the line for two days between selling JGSA.L
+// (21 Jan) and buying the gilts (23 Jan) and the £ chart dipped. With cash in, a sale and a later buy move nothing.
+test('All line with cash in: money waiting between a sale and a buy is not a dip, and Analyse adds up', () => {
+    const days = ['2026-01-05', '2026-01-06', '2026-01-07', '2026-01-08', '2026-01-09', '2026-01-12'];
+    const d = s => new Date(s + 'T12:00:00Z');
+    const ledger = [
+        { parsedDate: d('2026-01-05'), category: 'subscription', value: 1000, instrument: { ticker: 'UNTICKERED' } },
+        { parsedDate: d('2026-01-05'), category: 'buy', value: -1000, quantity: '100', instrument: { ticker: 'A' } },
+        { parsedDate: d('2026-01-07'), category: 'sell', value: 1100, quantity: '100', instrument: { ticker: 'A' } },
+        { parsedDate: d('2026-01-09'), category: 'buy', value: -1100, quantity: '110', instrument: { ticker: 'B' } },
+        { parsedDate: d('2026-01-12'), category: 'interest', value: 2, instrument: { ticker: 'UNTICKERED' } },
+    ];
+    const prices = {
+        A: days.map((date, i) => ({ date, close: i === 0 ? 10 : 11 })),
+        B: days.map((date, i) => ({ date, close: i < 5 ? 10 : 10.5 })),
+        '^GSPC': days.map(date => ({ date, close: 5000 })), 'GBPUSD=X': days.map(date => ({ date, close: 1.3 })),
+    };
+    const tl = app.computePortfolioTimeline({ weeklyDates: days, resolvedPricesMap: prices, perfLedger: ledger, gbpusdRate: 1.3, tickerCurrencyMap: { A: 'GBP', B: 'GBP' } });
+    const bt = app.computeBenchmarkTimeline({ portfolioTimeline: tl, resolvedPricesMap: prices });
+    const ct = app.computeConsolidatedTimeline({ portfolioTimeline: tl, restrictedTimeline: [] });
+    const pc = app.computePerformanceChart({ benchmarkTimeline: bt, spxGbpSeries: { rows: [] }, perfLedger: ledger, consolidatedTimeline: ct, cashIn: true });
+    assert.deepEqual(plain(pc.map(r => Math.round(r.investedAllRawValue))), [1000, 1100, 1100, 1100, 1100, 1157]);   // no dip on the 7th-8th
+    assert.ok(Math.abs(pc[4].investedAll - 110) < 1e-9);
+    const f = app.makeContribRange(app.buildContribSteps(pc, bt, ledger, true), 5);
+    const g = JSON.parse(JSON.stringify(f.gains('2026-01-05', '2026-01-12')));
+    const by = Object.fromEntries(g.rows.map(r => [r.tk, Math.round(r.c)]));
+    assert.deepEqual(by, { A: 100, B: 55, Cash: 2 });
+    assert.equal(Math.round(g.flows), 0);           // money moved between cash and holdings, none came in from outside
+    assert.ok(Math.abs(g.other) < 0.01);
+    const pct = JSON.parse(JSON.stringify(f('2026-01-05', '2026-01-12')));
+    assert.ok(Math.abs(pct.rows.reduce((t, r) => t + r.c, 0) + pct.other - (pc[5].investedAll / 100 - 1)) < 1e-9);
+});

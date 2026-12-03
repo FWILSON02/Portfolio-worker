@@ -938,7 +938,9 @@ function UploadSection({ transactions, cacheMeta, tickersUsed, loading, handleFi
 // and the window return is exactly the bubble's "Port" figure because both come from the same series.
 // The plotted line is investedAll: the restricted positions (HSBC (R), Citi (R)) ride along as holdings, from each
 // row's rBy / rPx, with their flows (rFlow) booked at the end of the step exactly as the line books them.
-function buildContribSteps(performanceChart, benchmarkTimeline, perfLedger) {
+// cashIn (the chart's All line, see computePerformanceChart): uninvested cash is a row of its own ('Cash'), and only external
+// money is a flow; a buy moves its amount from Cash to the holding. Interest and fees then show as Cash's contribution.
+function buildContribSteps(performanceChart, benchmarkTimeline, perfLedger, cashIn) {
     if (!performanceChart || performanceChart.length < 2 || !benchmarkTimeline || benchmarkTimeline.length === 0) return null;
     const rowsByDate = new Map(benchmarkTimeline.map(r => [r.date, r]));
     const sortedTx = [...(perfLedger || [])].sort((a, b) => a.parsedDate - b.parsedDate);
@@ -951,6 +953,7 @@ function buildContribSteps(performanceChart, benchmarkTimeline, perfLedger) {
     const inv = new Array(n).fill(null);
     const by = new Array(n).fill(null);
     const rSum = row => { let t = 0; for (const k in (row && row.rBy) || {}) t += row.rBy[k]; return t; };
+    const invOf = (row, pcRow) => row.holdingsValue + (row.untickeredValue || 0) + (cashIn ? (row.cash || 0) : 0) + rSum(pcRow);
     const withR = (base, extra) => (extra && Object.keys(extra).length) ? Object.assign({}, base || {}, extra) : (base || null);
     let txPtr = 0;
     for (let i = 0; i < n; i++) {
@@ -961,7 +964,8 @@ function buildContribSteps(performanceChart, benchmarkTimeline, perfLedger) {
         const pc = performanceChart[i], pp = i > 0 ? performanceChart[i - 1] : null;
         px[i] = withR(cRow && cRow.pxTicker, pc.rPx);
         by[i] = withR(cRow && cRow.byTicker, pc.rBy);
-        inv[i] = cRow ? cRow.holdingsValue + (cRow.untickeredValue || 0) + rSum(pc) : null;
+        if (cashIn && cRow && Math.abs(cRow.cash || 0) > 0.005) by[i] = Object.assign({}, by[i] || {}, { Cash: cRow.cash });
+        inv[i] = cRow ? invOf(cRow, pc) : null;
         if (i === 0) continue;
         const prevDate = pp.date;
         const pRow = rowsByDate.get(prevDate);
@@ -979,12 +983,23 @@ function buildContribSteps(performanceChart, benchmarkTimeline, perfLedger) {
             if (t.category === 'transfer_out') f = -Math.abs(t.value);
             else if (t.category === 'transfer_in') { if (Math.abs(t.value) > 0.001) f = Math.abs(t.value); else continue; }
             else if (t.category === 'buy' || t.category === 'sell') f = -t.value;
+            else if (cashIn && (t.category === 'subscription' || t.category === 'transfer')) f = 0;   // external money arriving as cash
             else continue;
             if (!isFinite(f)) continue;
             const w = periodMs > 0 ? (rowMs - t.parsedDate) / periodMs : 0;
-            netCF += f; wCF += f * w;
             const tk = t.instrument && t.instrument.ticker;
-            if (tk && tk !== 'UNTICKERED') cf[tk] = (cf[tk] || 0) + f;
+            if (tk && tk !== 'UNTICKERED' && f) cf[tk] = (cf[tk] || 0) + f;
+            if (cashIn) {
+                // The external part, exactly as computePerformanceChart's netCF; whatever of the holding's flow isn't external came out of Cash.
+                const ext = (t.category === 'subscription' || t.category === 'transfer') ? t.value
+                          : t.category === 'transfer_out' ? -t.value
+                          : t.category === 'transfer_in' ? Math.abs(t.value) : 0;
+                // Cash moves with deposits, withdrawals, buys and sales (by the row's value, as in the timeline); an asset
+                // transferred in or out moves no cash.
+                const cashF = (t.category === 'transfer_in' || t.category === 'transfer_out') ? 0 : t.value;
+                if (cashF) cf.Cash = (cf.Cash || 0) + cashF;
+                netCF += ext; wCF += ext * w;
+            } else { netCF += f; wCF += f * w; }
         }
         // Restricted flows: end of step (weight 0), as in the line.
         for (const k in (pc.rFlow || {})) { cf[k] = (cf[k] || 0) + pc.rFlow[k]; netCF += pc.rFlow[k]; }
@@ -994,8 +1009,8 @@ function buildContribSteps(performanceChart, benchmarkTimeline, perfLedger) {
         const r = okSeries ? (invCurr / invPrev - 1) : 0;
         if (Math.abs(r) < 1e-12) { steps[i] = { r: 0, c: null, o: 0, cf, f: netCF }; continue; }
         if (!pRow || !cRow) { steps[i] = { r, c: null, o: r, cf, f: netCF }; continue; }
-        const prevInv = pRow.holdingsValue + (pRow.untickeredValue || 0) + rSum(pp);
-        const currInv = cRow.holdingsValue + (cRow.untickeredValue || 0) + rSum(pc);
+        const prevInv = invOf(pRow, pp);
+        const currInv = invOf(cRow, pc);
         const denom = prevInv + wCF;
         if (!(denom > 1)) { steps[i] = { r, c: null, o: r, cf, f: netCF }; continue; }
         const rawR = (currInv - prevInv - netCF) / denom;
@@ -1274,7 +1289,8 @@ const PortfolioChart = React.memo(function PortfolioChart({ data, timeframe, set
     const { width: cw } = useDimensions(containerRef);
 
     const TF = ['1W','1M','3M','YTD','1Y','ALL'];
-    const PAD = { top: 18, right: 16, bottom: 26, left: 10 };
+    // The All | Sub toggle sits in the top-left corner, so the plot starts below it (the top grid label used to run into it).
+    const PAD = { top: setScope ? 34 : 18, right: 16, bottom: 26, left: 10 };
     const SVG_H = 158;
     const W = Math.max(0, (cw || 0) - PAD.left - PAD.right);
     const CH = SVG_H - PAD.top - PAD.bottom;
