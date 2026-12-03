@@ -1274,7 +1274,8 @@ const PortfolioChart = React.memo(function PortfolioChart({ data, timeframe, set
     const { width: cw } = useDimensions(containerRef);
 
     const TF = ['1W','1M','3M','YTD','1Y','ALL'];
-    const PAD = { top: 18, right: 16, bottom: 26, left: 10 };
+    // The All | Sub toggle sits in the top-left corner, so the plot starts below it (the top grid label used to run into it).
+    const PAD = { top: setScope ? 34 : 18, right: 16, bottom: 26, left: 10 };
     const SVG_H = 158;
     const W = Math.max(0, (cw || 0) - PAD.left - PAD.right);
     const CH = SVG_H - PAD.top - PAD.bottom;
