@@ -157,12 +157,12 @@ const INDEX_CALENDAR = {
     '^KS200': 'KRX', '^KS11': 'KRX',
 };
 
-function getTdApiKey()   { try { return (localStorage.getItem(TD_APIKEY_STORAGE) || '').trim(); } catch { return ''; } }
-function setTdApiKey(k)  { try { localStorage.setItem(TD_APIKEY_STORAGE, String(k || '').trim()); } catch {} }
-function getAvApiKey()   { try { return (localStorage.getItem(AV_APIKEY_STORAGE) || '').trim(); } catch { return ''; } }
-function setAvApiKey(k)  { try { localStorage.setItem(AV_APIKEY_STORAGE, String(k || '').trim()); } catch {} }
-function getMsApiKey()   { try { return (localStorage.getItem(MS_APIKEY_STORAGE) || '').trim(); } catch { return ''; } }
-function setMsApiKey(k)  { try { localStorage.setItem(MS_APIKEY_STORAGE, String(k || '').trim()); } catch {} }
+function getTdApiKey()   { try { return (secureStore.getItem(TD_APIKEY_STORAGE) || '').trim(); } catch { return ''; } }
+function setTdApiKey(k)  { try { secureStore.setItem(TD_APIKEY_STORAGE, String(k || '').trim()); } catch {} }
+function getAvApiKey()   { try { return (secureStore.getItem(AV_APIKEY_STORAGE) || '').trim(); } catch { return ''; } }
+function setAvApiKey(k)  { try { secureStore.setItem(AV_APIKEY_STORAGE, String(k || '').trim()); } catch {} }
+function getMsApiKey()   { try { return (secureStore.getItem(MS_APIKEY_STORAGE) || '').trim(); } catch { return ''; } }
+function setMsApiKey(k)  { try { secureStore.setItem(MS_APIKEY_STORAGE, String(k || '').trim()); } catch {} }
 
 // ── giltsyield.com: market prices for the gilt ladder ─────────────────────────────────────────────────────────
 // GET /api/bond/price/<TICKER>/<YYYY-MM-DD>/ (the endpoint giltsyield.com's own pricer uses) returns one gilt's price for a
@@ -178,8 +178,8 @@ const GY_MIN_INTERVAL_MS   = 10 * 60 * 1000;          // automatic fetches are a
 const GY_MAX_AGE_MS        = 4 * 24 * 3600 * 1000;    // a price from a session older than this is not used (long weekend + a day)
 const GY_DIRTY_MIN = 50, GY_DIRTY_MAX = 130;          // per £100 nominal; outside this is not a gilt price
 const GY_KEEP_SESSIONS = 12;
-function getGyApiKey()     { try { return (localStorage.getItem(GY_APIKEY_STORAGE) || '').trim(); } catch { return ''; } }
-function setGyApiKey(k)    { try { localStorage.setItem(GY_APIKEY_STORAGE, String(k || '').trim()); } catch {} }
+function getGyApiKey()     { try { return (secureStore.getItem(GY_APIKEY_STORAGE) || '').trim(); } catch { return ''; } }
+function setGyApiKey(k)    { try { secureStore.setItem(GY_APIKEY_STORAGE, String(k || '').trim()); } catch {} }
 
 // ── Secrets file import (Settings → Data → Import Secrets File): API keys, backup token and passphrase, login hints ───────────────────────────────────────────────────────────
 // A small CSV — setting,value — filled in once, privately, and loaded in one go instead of pasting each key into its field.
@@ -263,7 +263,7 @@ function applyLoginHints(hints) {
     const out = { saved: [], cleared: [], unmatched: [], failed: false };
     if (!hints || !hints.length) return out;
     let map = {};
-    try { map = JSON.parse(localStorage.getItem(LOGIN_HINTS_KEY) || '{}') || {}; } catch {}
+    try { map = JSON.parse(secureStore.getItem(LOGIN_HINTS_KEY) || '{}') || {}; } catch {}
     const accounts = (window.BalancesStore && window.BalancesStore.get().accounts) || [];
     const names = new Set(accounts.map(a => _akNorm(a.name)));
     // Cash Flow (lifeadmin.js) finds a bill's hint by its provider or its name.
@@ -274,7 +274,7 @@ function applyLoginHints(hints) {
         if (h.hint) { map[k] = h.hint; out.saved.push(h.account); } else if (map[k]) { delete map[k]; out.cleared.push(h.account); }
         if (h.hint && !names.has(k)) out.unmatched.push(h.account);
     }
-    try { localStorage.setItem(LOGIN_HINTS_KEY, JSON.stringify(map)); out.failed = localStorage.getItem(LOGIN_HINTS_KEY) !== JSON.stringify(map); } catch { out.failed = true; }
+    try { secureStore.setItem(LOGIN_HINTS_KEY, JSON.stringify(map)); out.failed = secureStore.getItem(LOGIN_HINTS_KEY) !== JSON.stringify(map); } catch { out.failed = true; }
     return out;
 }
 // Writes each value, then READS IT BACK. The setters swallow storage errors (private browsing, storage full), so without the
@@ -338,12 +338,12 @@ function gySessionOf(ms) {
 }
 function loadGyCache() {
     try {
-        const o = JSON.parse(localStorage.getItem(GY_CACHE_KEY) || 'null');
+        const o = JSON.parse(secureStore.getItem(GY_CACHE_KEY) || 'null');
         if (o && o.v === 1 && o.snaps && typeof o.snaps === 'object') { o.meta = o.meta || {}; return o; }
     } catch {}
     return { v: 1, snaps: {}, meta: {} };
 }
-function saveGyCache(c) { try { localStorage.setItem(GY_CACHE_KEY, JSON.stringify(c)); } catch {} }
+function saveGyCache(c) { try { secureStore.setItem(GY_CACHE_KEY, JSON.stringify(c)); } catch {} }
 // accepted: { TK: { cur, prev } } from fetchGiltsyieldPrices, each a gyParseBondPrice result (prev may be null). Both are
 // stored under the session their data is from, replacing what was there: giltsyield.com revises its prices, and the latest
 // reply is its current view. A stored session later than `cur` was dated by an older version of the app (by fetch time),

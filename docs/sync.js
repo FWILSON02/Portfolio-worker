@@ -54,10 +54,10 @@ const CLOUD_BACKUP_MAX_AGE = 24 * 3600 * 1000;           // unchanged data is st
 // Changed data goes at most this often on its own. Each upload is two KV writes on the Worker, and Cloudflare's free tier
 // allows 1,000 a day; live prices move linked Estate accounts every 15 seconds while a market is open.
 const CLOUD_BACKUP_MIN_GAP = 10 * 60 * 1000;
-function getCloudBackupToken()  { try { return (localStorage.getItem(CLOUD_BACKUP_TOKEN_KEY) || '').trim(); } catch { return ''; } }
-function setCloudBackupToken(v) { try { localStorage.setItem(CLOUD_BACKUP_TOKEN_KEY, String(v || '').trim()); } catch {} }
-function getCloudBackupPass()   { try { return localStorage.getItem(CLOUD_BACKUP_PASS_KEY) || ''; } catch { return ''; } }
-function setCloudBackupPass(v)  { try { localStorage.setItem(CLOUD_BACKUP_PASS_KEY, String(v || '')); } catch {} }
+function getCloudBackupToken()  { try { return (secureStore.getItem(CLOUD_BACKUP_TOKEN_KEY) || '').trim(); } catch { return ''; } }
+function setCloudBackupToken(v) { try { secureStore.setItem(CLOUD_BACKUP_TOKEN_KEY, String(v || '').trim()); } catch {} }
+function getCloudBackupPass()   { try { return secureStore.getItem(CLOUD_BACKUP_PASS_KEY) || ''; } catch { return ''; } }
+function setCloudBackupPass(v)  { try { secureStore.setItem(CLOUD_BACKUP_PASS_KEY, String(v || '')); } catch {} }
 function loadCloudBackupState() { try { return JSON.parse(localStorage.getItem(CLOUD_BACKUP_STATE_KEY) || '{}') || {}; } catch { return {}; } }
 function saveCloudBackupState(s) {
     try { localStorage.setItem(CLOUD_BACKUP_STATE_KEY, JSON.stringify(s)); } catch {}

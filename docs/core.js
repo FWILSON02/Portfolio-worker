@@ -289,25 +289,31 @@ function openIDB() {
         req.onerror = () => reject(req.error);
     });
 }
+// Values pass through the app lock (lock.js): sealed on the way in and opened on the way out while it is on.
 async function idbGet(key) {
     const db = await openIDB();
-    return new Promise((resolve, reject) => {
+    return vaultOpen(await new Promise((resolve, reject) => {
         const tx = db.transaction(IDB_STORE, 'readonly');
         const req = tx.objectStore(IDB_STORE).get(key);
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
-    });
+    }));
 }
-async function idbSet(key, value) {
-    const db = await openIDB();
-    return new Promise((resolve, reject) => {
-        const tx = db.transaction(IDB_STORE, 'readwrite');
-        tx.objectStore(IDB_STORE).put(value, key);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+// Queued per key so a quick second save can't land before the first one while both are being sealed.
+function idbSet(key, value) {
+    return vaultQueue(IDB_NAME + ':' + key, async () => {
+        const sealed = await vaultSeal(value);
+        const db = await openIDB();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(IDB_STORE, 'readwrite');
+            tx.objectStore(IDB_STORE).put(sealed, key);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
     });
 }
 async function idbClearAll() {
+    await vaultQueuesSettled(IDB_NAME + ':');
     const db = await openIDB();
     return new Promise((resolve, reject) => {
         const tx = db.transaction(IDB_STORE, 'readwrite');
@@ -316,13 +322,15 @@ async function idbClearAll() {
         tx.onerror = () => reject(tx.error);
     });
 }
-async function idbDelete(key) {
-    const db = await openIDB();
-    return new Promise((resolve, reject) => {
-        const tx = db.transaction(IDB_STORE, 'readwrite');
-        tx.objectStore(IDB_STORE).delete(key);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+function idbDelete(key) {
+    return vaultQueue(IDB_NAME + ':' + key, async () => {
+        const db = await openIDB();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(IDB_STORE, 'readwrite');
+            tx.objectStore(IDB_STORE).delete(key);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
     });
 }
 // Format a "saved at" timestamp into a relative phrase ("2h ago")

@@ -42,6 +42,7 @@ function loadApp() {
     const html = fs.readFileSync(path.join(DOCS, 'index.html'), 'utf8');
     // The app's scripts are in docs/; index.html only sets APP_BUILD (a global const, like in the browser).
     vm.runInContext(html.match(/<script>(const APP_BUILD = \d+;)<\/script>/)[1], ctx, { filename: 'index.html' });
+    vm.runInContext(fs.readFileSync(path.join(DOCS, 'lock.js'), 'utf8'), ctx, { filename: 'lock.js' });
     vm.runInContext(fs.readFileSync(path.join(DOCS, 'balances.js'), 'utf8'), ctx, { filename: 'balances.js' });
     // In index.html's order: Cash Flow (lifeadmin.js) uses Pay (pay.js).
     vm.runInContext(fs.readFileSync(path.join(DOCS, 'pay.js'), 'utf8'), ctx, { filename: 'pay.js' });
