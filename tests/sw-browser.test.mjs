@@ -80,11 +80,23 @@ test('the app opens offline after one visit, takes a new build when online, and 
     assert.match(await page.content(), /build-one/);
     down = false;
 
-    // 3. A new build on the server shows on the next open with signal.
+    // 3. A new build on the server: the next open is still the saved copy (no wait for the network) and fetches the new
+    //    one behind it, which the open after shows.
     marker = 'build-two';
     await page.reload();
     await opened();
+    assert.match(await page.content(), /build-one/);
+    await waitFor('the new page to be saved', async () => /build-two/.test(await page.evaluate(async u => (await (await caches.match(u)).text()), SITE)));
+    await page.reload();
+    await opened();
     assert.match(await page.content(), /build-two/);
+
+    // 3b. Reload app shows a new build at once: it saves the page it fetched as the saved copy, then reloads.
+    marker = 'build-three';
+    await page.evaluate(async u => swStorePage(u, await (await fetch(u, { cache: 'reload' })).text()), SITE);
+    await page.reload();
+    await opened();
+    assert.match(await page.content(), /build-three/);
 
     // 4. The kill switch: no worker, no cache, and the app still opens from the network.
     await page.evaluate(() => swOff());
