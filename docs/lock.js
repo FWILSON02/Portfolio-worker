@@ -334,8 +334,13 @@ function AppLockScreen({ onUnlock }) {
             if (mode === 'face') setMode('pass');
         });
     };
-    // Ask for Face ID as soon as the lock screen opens. If the phone wants a tap first, this fails quietly and the button stays.
-    React.useEffect(() => { if (hasFace) run(appUnlockWithFaceId); }, []);
+    // Face ID was asked for as lock.js loaded (_alEarly), before the rest of the app; the lock screen waits on that answer.
+    // Without one (or after it), the button asks again. If the phone wants a tap first, the request fails quietly.
+    React.useEffect(() => {
+        const early = _alEarly;
+        _alEarly = null;
+        if (early) run(() => early); else if (hasFace) run(appUnlockWithFaceId);
+    }, []);
     const font = '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
     const btn = (label, onClick, primary) => React.createElement('button', { type: onClick ? 'button' : 'submit', onClick: onClick || undefined, disabled: busy, style: {
         width: '100%', padding: '14px 16px', borderRadius: 12, border: primary ? 'none' : '1px solid #27272a', marginTop: 10,
@@ -364,3 +369,13 @@ function AppLockScreen({ onUnlock }) {
                 mode === 'face' ? 'Use passphrase' : 'Use Face ID')
         ));
 }
+
+// Ask for Face ID the moment this file runs: it loads first, so the prompt doesn't wait for React and the app's
+// scripts to download and start. The lock screen picks up the answer; index.html skips it if already unlocked.
+let _alEarly = null;
+(function () {
+    const rec = appLockRecord();
+    if (!rec || !rec.wrapPrf || typeof document === 'undefined' || document.visibilityState === 'hidden') return;
+    _alEarly = appUnlockWithFaceId();
+    _alEarly.catch(() => {});
+})();
