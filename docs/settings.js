@@ -291,6 +291,66 @@ function CloudBackupGroup({ backupNow, restore }) {
 }
 
 
+// Settings → Keys & connections → App lock (lock.js): Face ID when the app opens, and this phone's data encrypted.
+// Turning it on or off saves the lock and reloads; the data is encrypted (or decrypted) at the next unlock.
+function AppLockGroup() {
+    const rec = appLockRecord();
+    const on = !!rec && rec.pending !== 'off';
+    const [pass, setPass] = React.useState('');
+    const [busy, setBusy] = React.useState(false);
+    const [msg, setMsg] = React.useState(null);
+    const [confirmOff, setConfirmOff] = React.useState(false);
+    const [faceOk, setFaceOk] = React.useState(null);
+    React.useEffect(() => { appLockFaceIdAvailable().then(setFaceOk); }, []);
+    const reloadSoon = ms => setTimeout(() => location.reload(), ms);
+    const [pendingFace, setPendingFace] = React.useState(null);   // { confirm, skip } when the PRF key needs one more tap
+    const done = r => {
+        setPendingFace(null);
+        setMsg(r.faceId ? 'Lock on. Unlock with Face ID to finish.' : 'Lock on with the passphrase only: this phone didn’t give a Face ID key. Unlock to finish.');
+        reloadSoon(r.faceId ? 1200 : 3500);
+    };
+    const failed = e => { setBusy(false); setMsg(e && e.name === 'NotAllowedError' ? 'Face ID was cancelled.' : 'Couldn’t turn the lock on: ' + (e && e.message || e)); };
+    const turnOn = () => {
+        if (busy) return;
+        if (pass.length < APP_LOCK_MIN_PASS) { setMsg('Use at least ' + APP_LOCK_MIN_PASS + ' characters.'); return; }
+        setBusy(true); setMsg(null);
+        appLockTurnOn(pass, !!faceOk).then(r => {
+            if (r.confirm) { setBusy(false); setPendingFace(r); setMsg('One more Face ID to finish.'); return; }
+            done(r);
+        }).catch(failed);
+    };
+    if (pendingFace) return React.createElement(Group, { title: 'App lock' },
+        msg && React.createElement('div', { style: { padding: '13px 16px 0', fontFamily: sys, fontSize: 12, color: C.text } }, msg),
+        React.createElement(Row, { icon: Lock, iconColor: '#34d399', label: busy ? 'Confirming…' : 'Confirm With Face ID', disabled: busy,
+            onClick: () => { setBusy(true); pendingFace.confirm().then(done).catch(failed); }, right: null }),
+        React.createElement(Row, { icon: Lock, iconColor: '#9da5b4', label: 'Use Passphrase Only', disabled: busy,
+            onClick: () => { setBusy(true); pendingFace.skip().then(done).catch(failed); }, right: null, last: true }));
+    const turnOff = () => {
+        if (!confirmOff) { setConfirmOff(true); return; }
+        appLockTurnOff(); setMsg('Unlock once more to decrypt the data and turn the lock off.'); reloadSoon(1200);
+    };
+    const inputStyle = { width: '100%', boxSizing: 'border-box', background: '#0a0e14', border: '1px solid #27272a', borderRadius: 10,
+                         padding: '10px 14px', fontFamily: sys, fontSize: 14, color: '#a1a1aa', marginTop: 8 };
+    if (!on) return React.createElement(Group, { title: 'App lock' },
+        React.createElement('form', { onSubmit: e => { e.preventDefault(); turnOn(); }, style: { padding: '13px 16px', borderBottom: '1px solid rgba(255,255,255,0.04)' } },
+            React.createElement('div', { style: { fontFamily: sys, fontSize: 12, color: C.text, lineHeight: 1.45 } },
+                'Off. Face ID to open the app, and its data encrypted on this phone. The passphrase is the fallback: save it in Passwords.'),
+            // The username field lets iPhone Passwords save the passphrase under a clear name.
+            React.createElement('input', { type: 'text', name: 'username', autoComplete: 'username', value: 'Portfolio app lock', readOnly: true, 'aria-hidden': true, tabIndex: -1,
+                style: { position: 'absolute', opacity: 0, height: 0, width: 0, pointerEvents: 'none' } }),
+            React.createElement('input', { type: 'password', name: 'new-password', autoComplete: 'new-password', value: pass, placeholder: 'Unlock passphrase (' + APP_LOCK_MIN_PASS + '+ characters)',
+                autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false, onChange: e => setPass(e.target.value), style: inputStyle }),
+            msg && React.createElement('div', { style: { fontFamily: sys, fontSize: 12, color: C.amber, marginTop: 8 } }, msg)),
+        React.createElement(Row, { icon: Lock, iconColor: '#34d399', label: busy ? 'Turning on…' : faceOk === false ? 'Turn On (passphrase only)' : 'Turn On With Face ID',
+            disabled: busy || pass.length < APP_LOCK_MIN_PASS, onClick: turnOn, right: null, last: true }));
+    return React.createElement(Group, { title: 'App lock' },
+        React.createElement(Row, { icon: Lock, iconColor: '#34d399', label: 'Lock Now', sub: (rec.wrapPrf ? 'Face ID or passphrase' : 'Passphrase') + ' · locks after 5 min away',
+            onClick: () => location.reload(), right: null }),
+        React.createElement(Row, { icon: Lock, iconColor: confirmOff ? '#f87171' : '#9da5b4', label: confirmOff ? 'Tap again to turn the lock off' : 'Turn Off',
+            sub: msg || 'Decrypts the data on this phone', onClick: turnOff, right: null, last: true }));
+}
+
+
 // Settings → Alerts: how many days before its date each kind of maturity alert starts (amber, red near the date) and
 // how many days after it stays if not closed (Fergus asked). Saved with the Estate balances (balances.js), so the
 // Estate export and the backups carry them.
@@ -959,7 +1019,7 @@ function MoreTab(props) {
     })();
     const keysSummary = (() => {
         const n = [tdKeyInput, avKeyInput, msKeyInput, gyKeyInput].filter(Boolean).length, worker = !!getWorkerUrl();
-        return { text: `${n} of 4 keys set \u00b7 ` + (worker ? 'Worker set' : 'no Worker URL'), attention: !worker };
+        return { text: `${n} of 4 keys set \u00b7 ` + (worker ? 'Worker set' : 'no Worker URL') + (appLockOn() ? ' \u00b7 app lock on' : ''), attention: !worker };
     })();
     const warnCount = (pricingWarnings || []).length;
     const faultCount = appLogRecentFaults();
@@ -1149,13 +1209,14 @@ function MoreTab(props) {
                     props.onEstateImport && React.createElement(EstateFilesGroup, { onImport: props.onEstateImport })
                 ),
                 React.createElement(SettingsSection, { id: 'keys', icon: Key, color: '#34d399', title: 'Keys & connections', summary: keysSummary.text, attention: keysSummary.attention, open: openSection === 'keys', onToggle: toggleSection },
+                    React.createElement(AppLockGroup, null),
                     React.createElement(Group, { title: 'Secrets' },
                         // The secrets file (setting,value): API keys, cloud backup token and passphrase, and Estate login hints.
                         React.createElement(Row, {
                             icon: Key, iconColor: '#fbbf24',
                             label: 'Import Secrets File',
                             sub: (() => {
-                                let n = 0; try { n = Object.keys(JSON.parse(localStorage.getItem(LOGIN_HINTS_KEY) || '{}') || {}).length; } catch {}
+                                let n = 0; try { n = Object.keys(JSON.parse(secureStore.getItem(LOGIN_HINTS_KEY) || '{}') || {}).length; } catch {}
                                 return `${[tdKeyInput, avKeyInput, msKeyInput, gyKeyInput].filter(Boolean).length} of 4 keys set` + (n ? ` · ${n} login hint${n === 1 ? '' : 's'}` : '') + ' · CSV or Excel';
                             })(),
                             isLabel: true,

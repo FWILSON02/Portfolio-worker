@@ -62,6 +62,7 @@ function idbOpen() {
         req.onerror = function () { reject(req.error); };
     });
 }
+// Values pass through the app lock (lock.js): sealed on the way in and opened on the way out while it is on.
 function idbRead() {
     return idbOpen().then(function (db) {
         return new Promise(function (resolve, reject) {
@@ -69,15 +70,19 @@ function idbRead() {
             req.onsuccess = function () { resolve(req.result); };
             req.onerror = function () { reject(req.error); };
         });
-    });
+    }).then(vaultOpen);
 }
+// Queued so a quick second save can't land before the first one while both are being sealed.
 function idbWrite(value) {
-    return idbOpen().then(function (db) {
-        return new Promise(function (resolve, reject) {
-            var tx = db.transaction(DB_STORE, 'readwrite');
-            tx.objectStore(DB_STORE).put(value, DB_KEY);
-            tx.oncomplete = function () { resolve(); };
-            tx.onerror = function () { reject(tx.error); };
+    return vaultQueue(DB_NAME, function () {
+        return Promise.all([idbOpen(), vaultSeal(value)]).then(function (r) {
+            var db = r[0], sealed = r[1];
+            return new Promise(function (resolve, reject) {
+                var tx = db.transaction(DB_STORE, 'readwrite');
+                tx.objectStore(DB_STORE).put(sealed, DB_KEY);
+                tx.oncomplete = function () { resolve(); };
+                tx.onerror = function () { reject(tx.error); };
+            });
         });
     });
 }

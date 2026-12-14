@@ -109,6 +109,7 @@ function idbOpen() {
         req.onerror = function () { reject(req.error); };
     });
 }
+// Values pass through the app lock (lock.js): sealed on the way in and opened on the way out while it is on.
 function idbRead() {
     return idbOpen().then(function (db) {
         return new Promise(function (resolve, reject) {
@@ -116,15 +117,19 @@ function idbRead() {
             req.onsuccess = function () { resolve(req.result); };
             req.onerror = function () { reject(req.error); };
         });
-    });
+    }).then(vaultOpen);
 }
+// Queued so a quick second save can't land before the first one while both are being sealed.
 function idbWrite(value) {
-    return idbOpen().then(function (db) {
-        return new Promise(function (resolve, reject) {
-            var tx = db.transaction(DB_STORE, 'readwrite');
-            tx.objectStore(DB_STORE).put(value, DB_KEY);
-            tx.oncomplete = function () { resolve(); };
-            tx.onerror = function () { reject(tx.error); };
+    return vaultQueue(DB_NAME, function () {
+        return Promise.all([idbOpen(), vaultSeal(value)]).then(function (r) {
+            var db = r[0], sealed = r[1];
+            return new Promise(function (resolve, reject) {
+                var tx = db.transaction(DB_STORE, 'readwrite');
+                tx.objectStore(DB_STORE).put(sealed, DB_KEY);
+                tx.oncomplete = function () { resolve(); };
+                tx.onerror = function () { reject(tx.error); };
+            });
         });
     });
 }
@@ -367,7 +372,7 @@ function renewalAlerts(bills, today, windows) {
 var LOGIN_HINTS_KEY = 'estate_login_hints';
 function hintName(n) { return String(n == null ? '' : n).toLowerCase().replace(/[^a-z0-9]/g, ''); }
 function loginHints() {
-    try { var o = JSON.parse(localStorage.getItem(LOGIN_HINTS_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
+    try { var o = JSON.parse(secureStore.getItem(LOGIN_HINTS_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
 }
 // A bill's hint: by its provider ('hint: Brightwell'), else by its name ('hint: Energy').
 function hintFor(hints, b) { return (b.provider && hints[hintName(b.provider)]) || hints[hintName(b.name)] || null; }
@@ -376,7 +381,7 @@ function saveHints(list) {
     if (!list.length) return 0;
     var map = loginHints(), n = 0;
     list.forEach(function (h) { if (h.key && h.hint) { map[h.key] = h.hint.slice(0, 300); n++; } });
-    try { localStorage.setItem(LOGIN_HINTS_KEY, JSON.stringify(map)); } catch (e) { return 0; }
+    try { secureStore.setItem(LOGIN_HINTS_KEY, JSON.stringify(map)); } catch (e) { return 0; }
     return n;
 }
 
