@@ -6,6 +6,10 @@
 // The reload comes back to Settings on the same tab (RELOAD_RETURN_KEY) so the new PR number shows (Fergus asked). When the
 // server still has this PR and the same files, nothing reloads: the merge just hasn't finished deploying yet.
 const RELOAD_RETURN_KEY = 'reload-return';
+// The app's own scripts, as index.html names them: Reload app compares and re-fetches exactly these.
+const APP_SCRIPTS = 'lock|app|settings|markets|core|providers|sync|widgets|components|performance|holdings|balances|lifeadmin|pay';
+const APP_SCRIPT_SRC = new RegExp('src="((?:' + APP_SCRIPTS + ')\\.js[^"]*)"', 'g');
+const APP_SCRIPT_NAME = new RegExp('^(' + APP_SCRIPTS + ')\\.js');
 let reloadReturnTab = 'investments'; // the app's open tab, kept current by PortfolioApp
 function readReloadReturn() {
     try { return JSON.parse(sessionStorage.getItem(RELOAD_RETURN_KEY) || 'null'); } catch (e) { return null; }
@@ -27,14 +31,14 @@ function useReloadLatest() {
             const html = await res.text();
             const next = (html.match(/const APP_BUILD = (\d+);/) || [])[1];
             // The same PR number with other files (a changed ?v=) is still newer: the PR number alone once hid PR #85.
-            const files = h => [...h.matchAll(/src="((?:app|settings|markets|core|providers|sync|widgets|components|performance|holdings|balances|lifeadmin|pay)\.js[^"]*)"/g)].map(m => m[1]).join(' ');
+            const files = h => [...h.matchAll(APP_SCRIPT_SRC)].map(m => m[1]).join(' ');
             const running = Array.from(document.querySelectorAll('script[src]')).map(el => el.getAttribute('src'))
-                .filter(src => /^(app|settings|markets|core|providers|sync|widgets|components|performance|holdings|balances|lifeadmin|pay)\.js/.test(src)).join(' ');
+                .filter(src => APP_SCRIPT_NAME.test(src)).join(' ');
             if (next && +next === APP_BUILD && files(html) === running) {
                 setMsg('Already on PR #' + APP_BUILD + '. If you just merged, the new version isn\u2019t live yet; try again in a minute.');
                 return;
             }
-            for (const m of html.matchAll(/src="((?:app|settings|markets|core|providers|sync|widgets|components|performance|holdings|balances|lifeadmin|pay)\.js[^"]*)"/g)) {
+            for (const m of html.matchAll(APP_SCRIPT_SRC)) {
                 const r2 = await fetch(new URL(m[1], base).href, { cache: 'reload' }); if (!r2.ok) throw new Error('HTTP ' + r2.status);
             }
             setMsg(next ? 'Updating to PR #' + next + '…' : 'Reloading…');
