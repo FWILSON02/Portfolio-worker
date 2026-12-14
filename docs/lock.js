@@ -284,15 +284,34 @@ function appLockTurnOff() {
     localStorage.setItem(APP_LOCK_KEY, JSON.stringify(rec));
 }
 
-// Leaving the app for LOCK_AFTER_MS locks it: the reload drops the key and every decrypted value.
+// Leaving the app covers it at once, so neither the app switcher's picture nor the moment of coming back shows any
+// figures. Coming back within LOCK_AFTER_MS lifts the cover; later, the cover stays while the page reloads to the lock
+// screen, which drops the key and every decrypted value.
+function _alCover(show) {
+    let el = document.getElementById('app-lock-cover');
+    if (!show) { if (el) el.remove(); return; }
+    if (el) return;
+    el = document.createElement('div');
+    el.id = 'app-lock-cover';
+    el.setAttribute('aria-hidden', 'true');
+    el.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#09090b;display:flex;align-items:center;justify-content:center';
+    const img = document.createElement('img');
+    img.src = 'app-icon.png'; img.alt = '';
+    img.style.cssText = 'width:72px;height:72px;border-radius:16px';
+    el.appendChild(img);
+    document.body.appendChild(el);
+}
 (function () {
     if (typeof document === 'undefined' || !document.addEventListener) return;
     let hiddenAt = null;
+    const away = () => { if (!_alKey || !appLockOn()) return; if (hiddenAt == null) hiddenAt = Date.now(); _alCover(true); };
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
-        if (hiddenAt && _alKey && appLockOn() && Date.now() - hiddenAt >= LOCK_AFTER_MS) location.reload();
+        if (document.visibilityState === 'hidden') { away(); return; }
+        if (hiddenAt != null && Date.now() - hiddenAt >= LOCK_AFTER_MS) { location.reload(); return; }
         hiddenAt = null;
+        _alCover(false);
     });
+    window.addEventListener('pagehide', away);
 })();
 
 // ── The lock screen ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -315,6 +334,8 @@ function AppLockScreen({ onUnlock }) {
             if (mode === 'face') setMode('pass');
         });
     };
+    // Ask for Face ID as soon as the lock screen opens. If the phone wants a tap first, this fails quietly and the button stays.
+    React.useEffect(() => { if (hasFace) run(appUnlockWithFaceId); }, []);
     const font = '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
     const btn = (label, onClick, primary) => React.createElement('button', { type: onClick ? 'button' : 'submit', onClick: onClick || undefined, disabled: busy, style: {
         width: '100%', padding: '14px 16px', borderRadius: 12, border: primary ? 'none' : '1px solid #27272a', marginTop: 10,

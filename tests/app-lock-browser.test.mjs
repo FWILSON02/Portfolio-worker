@@ -83,9 +83,7 @@ test('app lock: on, encrypted on disk, Face ID and passphrase unlock, off', { sk
     await shot('settings-off');
     await page.getByText('Turn On With Face ID').click();
     await page.getByText('Lock on. Unlock with Face ID to finish.').waitFor();
-    await page.getByText('Portfolio is locked').waitFor({ timeout: 10000 });
-    await shot('lock-screen');
-    await page.getByRole('button', { name: 'Unlock with Face ID' }).click();
+    // The lock screen asks for Face ID as soon as it opens: the virtual passkey answers, so it unlocks with no tap.
     await page.waitForFunction(() => appLockUnlocked() && !document.body.innerText.includes('Portfolio is locked'));
     await page.waitForFunction(() => window.BalancesStore && window.BalancesStore.get().accounts.length === 1);
 
@@ -105,7 +103,27 @@ test('app lock: on, encrypted on disk, Face ID and passphrase unlock, off', { sk
     assert.equal((await page.evaluate(RAW)).db['portfolio-pf:prices'].$alSealed, 1);
 
     // Passphrase: a wrong one is refused, the right one opens.
-    await page.reload();
+    // Leaving the app covers it at once; coming back soon lifts the cover, coming back after 5 minutes reloads to the lock.
+    const setVisible = v => page.evaluate(v => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v });
+                                                 document.dispatchEvent(new Event('visibilitychange')); }, v);
+    await setVisible('hidden');
+    assert.equal(await page.locator('#app-lock-cover').count(), 1, 'covered as soon as it is left');
+    await setVisible('visible');
+    assert.equal(await page.locator('#app-lock-cover').count(), 0, 'uncovered when back within 5 minutes');
+    // The next page load's Face ID is cancelled, as if the user dismissed it.
+    await page.addInitScript(() => {
+        if (!sessionStorage.getItem('cancelFaceIdOnce')) return;
+        sessionStorage.removeItem('cancelFaceIdOnce');
+        navigator.credentials.get = () => Promise.reject(new DOMException('cancelled', 'NotAllowedError'));
+    });
+    await page.evaluate(() => sessionStorage.setItem('cancelFaceIdOnce', '1'));
+    await setVisible('hidden');
+    await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 6 * 60 * 1000; });   // six minutes later
+    await Promise.all([page.waitForEvent('load'), setVisible('visible')]);
+
+    // Passphrase: Face ID was cancelled, so the button stays and the passphrase is used. A wrong one is refused.
+    await page.getByText('Portfolio is locked').waitFor();
+    await shot('lock-screen');
     await page.getByRole('button', { name: 'Use passphrase' }).click();
     await page.getByPlaceholder('Passphrase').fill('wrong passphrase here');
     await page.getByRole('button', { name: 'Unlock', exact: true }).click();
@@ -122,9 +140,7 @@ test('app lock: on, encrypted on disk, Face ID and passphrase unlock, off', { sk
 
     // Turn off: one more unlock decrypts everything back and removes the lock.
     await page.evaluate(() => appLockTurnOff());
-    await page.reload();
-    await page.getByText('Unlock once more to turn the lock off.').waitFor();
-    await page.getByRole('button', { name: 'Unlock with Face ID' }).click();
+    await page.reload();   // the lock screen asks for Face ID at once, and that unlock decrypts everything
     await page.waitForFunction(() => !appLockRecord() && window.BalancesStore && window.BalancesStore.get().accounts.length === 1);
     const after = await page.evaluate(RAW);
     for (const [k, v] of Object.entries(after.db)) assert.ok(!(v && v.$alSealed), k + ' is plain again');
