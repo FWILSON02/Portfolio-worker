@@ -1,6 +1,8 @@
 // Service worker: lets the Home Screen app open with no signal, and makes it pick up a new build on the next open.
-//   • The page (index.html): network first, past the browser's cache, so a merge shows on the next open. With no answer
-//     in NETWORK_WAIT_MS (no signal, a dead spot) the last copy opens, and the network answer still lands for next time.
+//   • The page (index.html): the saved copy opens at once (no wait for the network, so Face ID and the app come up
+//     straight away), and a fresh copy is fetched behind it for the next open, with the scripts it names. So a merge
+//     shows on the second open, or at once with Reload app, which saves the new page into this cache (swStorePage in
+//     index.html). Only the very first open, with nothing saved, waits for the network.
 //   • The app's scripts and icons: cache first. Their address carries ?v=, so one address is one version; GitHub Pages
 //     ignores ?v= and serves today's file, so fetching an old address from the network could mix builds. Each fresh
 //     page fetches every script it names into the cache, which also covers a file whose ?v= someone forgot to bump.
@@ -12,7 +14,6 @@
 // Diagnostics → Offline copy does the same on the phone. Shipping this file with KILL = true unregisters it everywhere.
 const KILL = false;
 const CACHE = 'portfolio-app-v1';
-const NETWORK_WAIT_MS = 4000;
 const CDN = 'https://cdn.jsdelivr.net/npm/';
 const SCOPE = self.registration ? self.registration.scope : '';
 
@@ -76,22 +77,21 @@ async function refreshScripts(cache, html, oldHtml, pageUrl) {
 async function page(event) {
     const cache = await caches.open(CACHE), key = pageKey(event.request.url);
     const cached = await cache.match(key);
+    // Read the saved copy's text now: once it is handed to the page its body is used and can't be cloned.
+    const oldHtml = cached ? cached.clone().text() : Promise.resolve('');
+    let done;
     const fromNetwork = (async () => {
         const res = await clean(await fetch(key, { cache: 'no-cache', credentials: 'same-origin' }));
         if (res.ok) {
-            const oldHtml = cached ? await cached.clone().text() : '';
-            await cache.put(key, res.clone());
-            event.waitUntil(res.clone().text().then(html => refreshScripts(cache, html, oldHtml, key)));
+            const html = res.clone().text(), saved = cache.put(key, res.clone());
+            done = saved.then(async () => refreshScripts(cache, await html, await oldHtml, key));
+            await saved;
         }
         return res;
     })();
-    event.waitUntil(fromNetwork.catch(() => {}));
-    if (!cached) return fromNetwork;
-    let timer;
-    const late = new Promise(resolve => { timer = setTimeout(() => resolve(null), NETWORK_WAIT_MS); });
-    const res = await Promise.race([fromNetwork.catch(() => null), late]);
-    clearTimeout(timer);
-    return res && res.ok ? res : cached;
+    // Keep the worker alive until the page is saved and its scripts fetched (the first open only waits for the page).
+    event.waitUntil(fromNetwork.then(() => done).catch(() => {}));
+    return cached || fromNetwork;
 }
 
 async function cacheFirst(request) {

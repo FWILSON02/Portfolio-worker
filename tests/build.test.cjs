@@ -24,3 +24,9 @@ for (const f of ['lock', 'core', 'providers', 'sync', 'widgets', 'components', '
         assert.equal(+(m || [])[1], build, 'set <script src="' + f + '.js?v=' + build + '"> in docs/index.html');
     });
 }
+
+// Reload app saves the new page into the offline copy's cache by name (swStorePage in index.html): the names must agree.
+test('index.html SW_CACHE matches sw.js CACHE', () => {
+    const sw = fs.readFileSync(path.join(__dirname, '..', 'docs', 'sw.js'), 'utf8');
+    assert.equal((html.match(/const SW_CACHE = '([^']+)'/) || [])[1], (sw.match(/const CACHE = '([^']+)'/) || [])[1]);
+});

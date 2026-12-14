@@ -41,6 +41,7 @@ function useReloadLatest() {
             for (const m of html.matchAll(APP_SCRIPT_SRC)) {
                 const r2 = await fetch(new URL(m[1], base).href, { cache: 'reload' }); if (!r2.ok) throw new Error('HTTP ' + r2.status);
             }
+            await swStorePage(base, html);
             setMsg(next ? 'Updating to PR #' + next + '…' : 'Reloading…');
             try { sessionStorage.setItem(RELOAD_RETURN_KEY, JSON.stringify({ from: APP_BUILD, tab: reloadReturnTab })); } catch (e) {}
             location.reload();
