@@ -50,6 +50,12 @@ const CLOUD_BACKUP_TOKEN_KEY = 'cloud_backup_token';
 const CLOUD_BACKUP_PASS_KEY  = 'cloud_backup_passphrase';
 const CLOUD_BACKUP_STATE_KEY = 'cloud_backup_state';    // { at, hash, bytes, counts, error, errorAt, held }
 const CLOUD_BACKUP_ITERATIONS = 600000;
+// New backups need a passphrase this long (as the app lock does). Opening a backup never checks it, so copies made with
+// an older, shorter passphrase still restore.
+const CLOUD_BACKUP_MIN_PASS = 12;
+function cloudBackupPassProblem(pass) {
+    return String(pass || '').length < CLOUD_BACKUP_MIN_PASS ? 'the passphrase needs at least ' + CLOUD_BACKUP_MIN_PASS + ' characters' : null;
+}
 const CLOUD_BACKUP_MAX_AGE = 24 * 3600 * 1000;           // unchanged data is still backed up once a day
 // Changed data goes at most this often on its own. Each upload is two KV writes on the Worker, and Cloudflare's free tier
 // allows 1,000 a day; live prices move linked Estate accounts every 15 seconds while a market is open.
@@ -92,6 +98,8 @@ async function cbSha256Hex(str) {
 // JSON text → { format: 'portfolio-cloud-backup', ... } with the text gzipped (where the browser can) and encrypted.
 async function encryptBackup(jsonString, passphrase) {
     if (!passphrase) throw new Error('no passphrase');
+    const weak = cloudBackupPassProblem(passphrase);
+    if (weak) throw new Error(weak);
     let bytes = new TextEncoder().encode(jsonString), gzip = false;
     if (typeof CompressionStream !== 'undefined') { bytes = await _cbPipe(bytes, new CompressionStream('gzip')); gzip = true; }
     const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
@@ -151,6 +159,9 @@ async function runCloudBackup(jsonString, force) {
     if (!cloudBackupReady()) return { skipped: 'not set up' };
     const st = loadCloudBackupState();
     try {
+        // Before anything else: a short passphrase stops new backups (the cloud keeps the last good copy) until it is changed.
+        const weak = cloudBackupPassProblem(getCloudBackupPass());
+        if (weak) throw new Error(weak);
         const p = (JSON.parse(jsonString) || {}).payload || {};
         const bal = p.balances ? Object.assign({}, p.balances, { lastExportAt: null, updatedAt: null }) : p.balances;
         const la = p.lifeAdmin ? Object.assign({}, p.lifeAdmin, { updatedAt: null }) : null;

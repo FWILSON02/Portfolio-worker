@@ -79,3 +79,47 @@ test('backup: preflight allows PUT with the token header', async () => {
     assert.match(r.headers.get('access-control-allow-methods'), /PUT/);
     assert.match(r.headers.get('access-control-allow-headers'), /Authorization/);
 });
+
+// ── Backup rate limit (token guessing) ──
+function limiter(limit) {
+    const counts = new Map(), keys = [];
+    return { keys, limit: async ({ key }) => { keys.push(key); const n = (counts.get(key) || 0) + 1; counts.set(key, n); return { success: n <= limit }; } };
+}
+const fromIp = ip => ({ ...auth, 'CF-Connecting-IP': ip });
+
+test('backup: each IP gets a limited number of calls a minute, right token or wrong', async () => {
+    const env = { BACKUPS: memoryKV(), BACKUP_TOKEN: 's3cret', BACKUP_LIMITER: limiter(3) };
+    const wrong = { Authorization: 'Bearer guess', 'CF-Connecting-IP': '203.0.113.9' };
+    for (let i = 0; i < 3; i++) assert.equal((await call(env, '/backup', { headers: wrong })).status, 401);
+    const r = await call(env, '/backup', { headers: wrong });
+    assert.equal(r.status, 429);
+    assert.equal(r.headers.get('retry-after'), '60');
+    assert.equal(r.headers.get('access-control-allow-origin'), APP, 'the app can read the 429');
+    // Over the limit even the right token waits, so a 429 says nothing about whether a guess was right.
+    assert.equal((await call(env, '/backup', { headers: { ...auth, 'CF-Connecting-IP': '203.0.113.9' } })).status, 429);
+    // Another caller is counted separately.
+    assert.equal((await call(env, '/backup', { headers: fromIp('198.51.100.7') })).status, 404);
+    assert.ok(env.BACKUP_LIMITER.keys.every(k => k.startsWith('backup:')));
+});
+
+test('backup: the proxy is not rate limited, and no limiter or a failing one lets backups through', async () => {
+    const env = { BACKUPS: memoryKV(), BACKUP_TOKEN: 's3cret', BACKUP_LIMITER: limiter(0) };
+    assert.equal((await worker.fetch(new Request(YAHOO, { headers: { Origin: APP } }), env)).status, 200);
+    assert.equal(env.BACKUP_LIMITER.keys.length, 0);
+    assert.equal((await call({ BACKUPS: memoryKV(), BACKUP_TOKEN: 's3cret' }, '/backup', { headers: auth })).status, 404);
+    const broken = { BACKUPS: memoryKV(), BACKUP_TOKEN: 's3cret', BACKUP_LIMITER: { limit: async () => { throw new Error('down'); } } };
+    assert.equal((await call(broken, '/backup', { headers: auth })).status, 404);
+});
+
+test('backup: wrangler.json binds BACKUP_LIMITER with the limit index.js documents', () => {
+    const cfg = JSON.parse(fs.readFileSync(new URL('../wrangler.json', import.meta.url), 'utf8'));
+    const rl = (cfg.ratelimits || []).find(r => r.name === 'BACKUP_LIMITER');
+    assert.ok(rl, 'ratelimits BACKUP_LIMITER missing from wrangler.json');
+    assert.equal(rl.simple.period, 60);
+    const src = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+    assert.equal(rl.simple.limit, +(src.match(/const BACKUP_LIMIT = (\d+);/) || [])[1]);
+    // The top-level ratelimits field needs Wrangler 4.36 or later (Workers Builds deploys with package.json's version).
+    const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    const [maj, min] = pkg.devDependencies.wrangler.replace(/^[^\d]*/, '').split('.').map(Number);
+    assert.ok(maj > 4 || (maj === 4 && min >= 36), 'wrangler must be ^4.36.0 or later in package.json');
+});

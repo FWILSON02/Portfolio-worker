@@ -214,7 +214,7 @@ function _akCheck(entry, v) {
     } else if (entry.kind === 'url') {
         if (!/^https:\/\/[^\s]+$/i.test(v)) return 'must be a full https:// address';
     } else if (entry.kind === 'pass') {
-        if (v.length < 8 || v.length > 200) return 'should be 8 to 200 characters';
+        if (v.length < CLOUD_BACKUP_MIN_PASS || v.length > 200) return 'should be ' + CLOUD_BACKUP_MIN_PASS + ' to 200 characters';
     }
     return null;
 }

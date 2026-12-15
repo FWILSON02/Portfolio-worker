@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <!-- Content Security Policy: see tools/csp.cjs. After changing any inline script (APP_BUILD in every PR), run node tools/csp.cjs. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js 'sha256-madKwieYJDoaG8mS9AKnJhWm+Q1yZ9SJTHiSw/84AFg=' 'sha256-oa+s4gk+p9RU1NABQ269zZ2WLjbUNt2cKHTgOteYwgg=' 'sha256-xpztlkcQg68SM0atJfqIHURP6R2IMJGESTALVo+qVY4=' 'sha256-/ucZ/3XeeHM3UjwEI7K25zphIn7ETiCb8RWq4XWKkOk=' 'sha256-lhIFQouWy7dAvjJdVFKh8NjpcuHXv59i16zrCb/NMeU=' 'sha256-bj6qpHh32NSTnVefGa5AOqu+2XIX5t7IJk75yxVquUs=' 'sha256-/yiBURfRqGwI8dMMM/QvMHR6R5PYOISsQzxeQ9SwuT4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://morning-tree-9d1b.fergushastiewilson.workers.dev https://www.alphavantage.co; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -177,7 +179,7 @@
 <div id="root"></div>
 <!-- App lock (lock.js): first of all, so Face ID is asked for before anything else loads, and Estate, Pay and Cash Flow
      (which read their data as they load) find it ready. -->
-<script src="lock.js?v=142"></script>
+<script src="lock.js?v=143"></script>
 <script crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z"></script>
 <script crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1"></script>
 <script crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw"></script>
@@ -260,18 +262,19 @@ window.HelpCircle=_li([{t:'c',cx:12,cy:12,r:10},'M9.09 9a3 3 0 0 1 5.83 1c0 2-3 
 <script src="lifeadmin.js?v=22"></script>
 <!-- The app's scripts are lock.js, core.js, providers.js, sync.js, widgets.js, components.js, performance.js, holdings.js, app.js, settings.js and markets.js (no module system: they share globals, in this order). APP_BUILD is the pull request that last changed the app: Settings → App shows it,
      Reload app compares it with the server's, and CI (tests/build.test.cjs) checks it is this PR's number. Bump it in every PR,
-     and the ?v= of those eleven with it, so the Home Screen app never runs a cached app.js against a newer index.html. -->
-<script>const APP_BUILD = 142;</script>
-<script src="core.js?v=142"></script>
-<script src="providers.js?v=142"></script>
-<script src="sync.js?v=142"></script>
-<script src="widgets.js?v=142"></script>
-<script src="components.js?v=142"></script>
-<script src="performance.js?v=142"></script>
-<script src="holdings.js?v=142"></script>
-<script src="app.js?v=142"></script>
-<script src="settings.js?v=142"></script>
-<script src="markets.js?v=142"></script>
+     and the ?v= of those eleven with it, so the Home Screen app never runs a cached app.js against a newer index.html. Then run node tools/csp.cjs: the
+     Content Security Policy lists this inline script by its hash (tests/csp.test.cjs checks). -->
+<script>const APP_BUILD = 143;</script>
+<script src="core.js?v=143"></script>
+<script src="providers.js?v=143"></script>
+<script src="sync.js?v=143"></script>
+<script src="widgets.js?v=143"></script>
+<script src="components.js?v=143"></script>
+<script src="performance.js?v=143"></script>
+<script src="holdings.js?v=143"></script>
+<script src="app.js?v=143"></script>
+<script src="settings.js?v=143"></script>
+<script src="markets.js?v=143"></script>
 <script>
 class ErrorBoundary extends React.Component {
     constructor(props) { 
