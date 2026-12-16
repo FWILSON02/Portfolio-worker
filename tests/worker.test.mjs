@@ -123,3 +123,14 @@ test('backup: wrangler.json binds BACKUP_LIMITER with the limit index.js documen
     const [maj, min] = pkg.devDependencies.wrangler.replace(/^[^\d]*/, '').split('.').map(Number);
     assert.ok(maj > 4 || (maj === 4 && min >= 36), 'wrangler must be ^4.36.0 or later in package.json');
 });
+
+test('PUT /move (same token) shares the backup rate limit; GET /move for the widget is not limited', async () => {
+    const env = { BACKUPS: memoryKV(), BACKUP_TOKEN: 's3cret', BACKUP_LIMITER: limiter(2) };
+    const wrong = { Authorization: 'Bearer guess', 'CF-Connecting-IP': '203.0.113.5' };
+    assert.equal((await call(env, '/backup', { headers: wrong })).status, 401);
+    assert.equal((await call(env, '/move', { method: 'PUT', body: '{}', headers: wrong })).status, 401);
+    assert.equal((await call(env, '/move', { method: 'PUT', body: '{}', headers: wrong })).status, 429);
+    const before = env.BACKUP_LIMITER.keys.length;
+    await worker.fetch(new Request('https://w.example/move'), env);
+    assert.equal(env.BACKUP_LIMITER.keys.length, before);
+});

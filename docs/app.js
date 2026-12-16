@@ -3331,6 +3331,21 @@ function PortfolioApp() {
         const moversGlow = !marketsLive || heroCombined.todayAbs == null || heroCombined.todayAbs === 0 ? null
                            : heroCombined.todayAbs > 0 ? 'up' : 'down';
 
+        // Home Screen widget: send the Worker the hero's holdings as shares of the total (see buildMoveSnapshot), once live
+        // prices are in. pushMoveSnapshot sends only when the shares no longer match what was sent, so this can run often.
+        const moveLastRef = React.useRef(0);
+        React.useEffect(() => {
+            if (liveStatus !== 'ok' || heroCombined.todayAbs == null || !(heroCombined.value > 0)) return;
+            if (Date.now() - moveLastRef.current < 60000) return;
+            moveLastRef.current = Date.now();
+            let snap = null;
+            try {
+                snap = buildMoveSnapshot({ holdings: activeHoldingsWithDelta, plans: (currentCompState && currentCompState.currentRestrictedPlans) || [],
+                    restrictedPositions, total: heroCombined.value, tickerCurrencyMap });
+            } catch (e) { appLog('error', 'Widget snapshot: ' + ((e && e.message) || e)); return; }
+            pushMoveSnapshot(snap).catch(e => appLog('error', 'Widget snapshot: ' + ((e && e.message) || e)));
+        }, [liveStatus, heroCombined, activeHoldingsWithDelta, currentCompState, restrictedPositions, tickerCurrencyMap]);
+
         // Live values the Balances update form can prefill from: each account card, then each restricted scheme.
         const balancesAppValues = React.useMemo(() => {
             const out = [];
