@@ -54,6 +54,11 @@ test('the day % is the app\'s: Σ units × (now − prev close) in £, over the 
   // Movers by their £ effect, each shown with its own % move. HSBC's restricted lines and the ledger line are one share.
   assert.equal(m.best.n, 'C');
   assert.equal(m.worst.n, 'HSBA');
+  // The top 3 contributors by £ effect either way: HSBC (all 3 lines) −, then C +, then the gilt +.
+  const effect = { HSBA: dHsba + dR + dO, C: dC, TN28: dG };
+  const want = Object.keys(effect).sort((x, y) => Math.abs(effect[y]) - Math.abs(effect[x]));
+  assert.deepEqual(m.top.map(r => r.n), want);
+  close(m.top.find(r => r.n === 'HSBA').pct, m.worst.pct);
   close(m.worst.pct, (dHsba + dR + dO) / (hsbaUnits * px.hp + rsuUnits * px.hp + sp(px.hp)));
   assert.equal('a' in m.best || 'd' in m.best, false, 'no weight or £ leaves the Worker');
 });
