@@ -12,7 +12,8 @@
 //   • Backups: the app encrypts on the phone before sending, so this only ever holds
 //     scrambled data. Needs a KV namespace bound as BACKUPS (wrangler.json) and a
 //     secret BACKUP_TOKEN (Worker → Settings → Variables and Secrets); the app sends
-//     that token with every backup call. Without them /backup answers 501.
+//     that token with every backup call. Without them /backup answers 501. Each IP gets BACKUP_LIMIT calls a minute
+//     (rate limit binding BACKUP_LIMITER in wrangler.json), so the token can't be guessed at speed.
 // Deploy: merging to main in the GitHub repo redeploys it (Cloudflare Workers Builds is linked to the repo).
 
 import { moveGet, movePut } from './move.js';
@@ -62,8 +63,28 @@ function sameSecret(a, b) {
   return diff === 0;
 }
 
+// Token guessing: each caller (IP address) gets BACKUP_LIMIT calls a minute to /backup and PUT /move (both take BACKUP_TOKEN), right or wrong token, counted
+// before the token is checked. The app needs a handful at most (a backup, or a restore list then one copy). Cloudflare's
+// rate limit binding counts per data centre and approximately, so it slows a guesser rather than stopping one outright; the
+// long random BACKUP_TOKEN is what makes guessing hopeless. Without the binding (BACKUP_LIMITER in wrangler.json) there is
+// no limit, and a failure of the limiter lets the call through rather than locking Fergus out of his backups.
+const BACKUP_LIMIT = 20;   // must match ratelimits[0].simple.limit in wrangler.json (tests/worker.test.mjs checks)
+
+async function backupRateLimited(request, env) {
+  if (!env.BACKUP_LIMITER) return false;
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  try { return !(await env.BACKUP_LIMITER.limit({ key: 'backup:' + ip })).success; }
+  catch { return false; }
+}
+
+function tooMany(cors) {
+  return new Response(JSON.stringify({ error: 'too many backup requests: wait a minute' }),
+    { status: 429, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '60' } });
+}
+
 async function backup(request, url, env, cors) {
   if (!env || !env.BACKUPS || !env.BACKUP_TOKEN) return json(501, { error: 'backups not set up on the Worker' }, cors);
+  if (await backupRateLimited(request, env)) return tooMany(cors);
   const auth = request.headers.get('Authorization') || '';
   if (!auth.startsWith('Bearer ') || !sameSecret(auth.slice(7), env.BACKUP_TOKEN)) return json(401, { error: 'wrong backup token' }, cors);
 
@@ -115,6 +136,8 @@ export default {
     if (url.pathname === '/backup' || url.pathname === '/backup/list') return backup(request, url, env, CORS);
     if (url.pathname === '/move' && request.method === 'PUT') {
       if (!env || !env.BACKUPS || !env.BACKUP_TOKEN) return json(501, { error: 'not set up on the Worker' }, CORS);
+      // Same token as /backup, so the same per-IP limit (one shared count) before it is checked.
+      if (await backupRateLimited(request, env)) return tooMany(CORS);
       const auth = request.headers.get('Authorization') || '';
       if (!auth.startsWith('Bearer ') || !sameSecret(auth.slice(7), env.BACKUP_TOKEN)) return json(401, { error: 'wrong backup token' }, CORS);
       const r = await movePut(request, env);

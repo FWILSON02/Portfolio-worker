@@ -84,7 +84,9 @@ test('app lock: on, encrypted on disk, Face ID and passphrase unlock, off', { sk
     await page.getByText('Turn On With Face ID').click();
     await page.getByText('Lock on. Unlock with Face ID to finish.').waitFor();
     // The lock screen asks for Face ID as soon as it opens: the virtual passkey answers, so it unlocks with no tap.
-    await page.waitForFunction(() => appLockUnlocked() && !document.body.innerText.includes('Portfolio is locked'));
+    // Face ID is asked for as lock.js loads, so the lock can open before the later scripts have run: wait for the app itself
+    // (its tab bar), not only the unlock, before calling those scripts' functions.
+    await page.waitForFunction(() => appLockUnlocked() && document.querySelector('[role="tab"]') && !document.body.innerText.includes('Portfolio is locked'));
     await page.waitForFunction(() => window.BalancesStore && window.BalancesStore.get().accounts.length === 1);
 
     const sealed = await page.evaluate(RAW);

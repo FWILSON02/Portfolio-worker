@@ -16,6 +16,7 @@ import { transactionsCsv, backupJson } from './fixtures/smoke-data.mjs';
 const require = createRequire(import.meta.url);
 const DOCS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs');
 const SITE = 'https://fwilson02.github.io/Portfolio-worker/';
+const WORKER = 'https://morning-tree-9d1b.fergushastiewilson.workers.dev';
 let playwright = null;
 try { playwright = require('playwright'); for (const p of ['react', 'react-dom', 'xlsx', 'papaparse']) require.resolve(p + '/package.json'); }
 catch (e) { if (process.env.SMOKE_REQUIRED) throw e; playwright = null; }
@@ -80,6 +81,20 @@ test('every screen renders with data, with no errors', { skip: !playwright && 'P
     await settle(1500);
     await check('load with no data');
     assert.equal(await page.locator('[data-feed-banner]').count(), 1, 'the price-feed strip should show');
+
+    // The Content Security Policy (tools/csp.cjs) is in force: the app ran under it (no "Refused to ..." console errors so
+    // far), the Worker and Alpha Vantage may be fetched, and any other host is refused before a request leaves the page.
+    const blocked = await page.evaluate(async urls => {
+        const seen = [];
+        const on = e => seen.push(e.blockedURI);
+        document.addEventListener('securitypolicyviolation', on);
+        for (const u of urls) { try { await fetch(u); } catch (e) {} }
+        await new Promise(r => setTimeout(r, 200));
+        document.removeEventListener('securitypolicyviolation', on);
+        return seen;
+    }, [WORKER + '/backup', 'https://www.alphavantage.co/query', 'https://exfil.example/steal']);
+    assert.deepEqual(blocked.map(u => new URL(u).origin), ['https://exfil.example'], 'CSP should refuse only the unknown host');
+    errors.splice(0, errors.length, ...errors.filter(e => !/exfil\.example/.test(e)));   // the refusal above is logged as a console error
 
     // Restore the backup (Estate, Cash Flow, Pay and prices) the way a file restore is done on the phone.
     await openSettings();

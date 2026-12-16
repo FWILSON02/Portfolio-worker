@@ -239,7 +239,9 @@ function CloudBackupGroup({ backupNow, restore }) {
     }, []);
     const ready = !!(token && pass);
     const failed = st.error && (!st.at || st.errorAt > st.at);
+    const weak = pass ? cloudBackupPassProblem(pass) : null;
     const status = !ready ? 'Not set up: add the backup token and a passphrase below.'
+        : weak ? 'Backups paused: ' + weak + '. The cloud keeps the last good copy, and older copies still open with the passphrase they were made with.'
         : st.held ? 'Automatic backup held back: ' + st.held.reason + ' The cloud keeps the last good copy. If this is right, tap Back Up Now; if not, restore below.'
         : failed ? 'Last try failed ' + relTime(st.errorAt) + ': ' + st.error
         : st.at ? 'Backed up ' + relTime(st.at) + ' · ' + Math.max(1, Math.round((st.bytes || 0) / 1024)) + ' KB encrypted'
@@ -278,9 +280,9 @@ function CloudBackupGroup({ backupNow, restore }) {
                  fontFamily: sys, fontSize: 14, color: C.blue, opacity: disabled ? 0.38 : 1, WebkitTapHighlightColor: 'transparent' } }, label);
     return React.createElement(Group, { title: 'Cloud Backup' },
         React.createElement('div', { style: { padding: '13px 16px', borderBottom: '1px solid rgba(255,255,255,0.04)' } },
-            React.createElement('div', { style: { fontFamily: sys, fontSize: 12, color: ready && (st.held || failed) ? C.amber : C.text, lineHeight: 1.45 } }, status),
+            React.createElement('div', { style: { fontFamily: sys, fontSize: 12, color: ready && (weak || st.held || failed) ? C.amber : C.text, lineHeight: 1.45 } }, status),
             field(token, v => { setToken(v); setCloudBackupToken(v); }, 'Backup token (the Worker’s BACKUP_TOKEN)'),
-            field(pass, v => { setPass(v); setCloudBackupPass(v); }, 'Passphrase'),
+            field(pass, v => { setPass(v); setCloudBackupPass(v); }, 'Passphrase (' + CLOUD_BACKUP_MIN_PASS + '+ characters)'),
             React.createElement('div', { style: { fontFamily: sys, fontSize: 12, color: C.zinc500, lineHeight: 1.45, marginTop: 8 } },
                 'Backs up everything, Investments and Estate, whenever it changes. It’s encrypted on this phone with the passphrase, so the Worker only stores scrambled data. Write the passphrase down somewhere safe: without it the backup can’t be opened.'),
             msg && React.createElement('div', { style: { fontFamily: sys, fontSize: 12, color: C.text, marginTop: 8 } }, msg)

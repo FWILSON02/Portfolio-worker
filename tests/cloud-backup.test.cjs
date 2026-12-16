@@ -16,14 +16,14 @@ test('round trip: encrypt, then decrypt with the same passphrase', async () => {
 });
 
 test('a wrong passphrase or a changed byte is refused', async () => {
-    const enc = await app.encryptBackup(BACKUP, 'right');
-    await assert.rejects(app.decryptBackup(enc, 'wrong'), /wrong passphrase/);
+    const enc = await app.encryptBackup(BACKUP, 'the right passphrase');
+    await assert.rejects(app.decryptBackup(enc, 'the wrong passphrase'), /wrong passphrase/);
     const bytes = Buffer.from(enc.data, 'base64'); bytes[0] ^= 1;
-    await assert.rejects(app.decryptBackup(Object.assign({}, enc, { data: bytes.toString('base64') }), 'right'), /wrong passphrase/);
+    await assert.rejects(app.decryptBackup(Object.assign({}, enc, { data: bytes.toString('base64') }), 'the right passphrase'), /wrong passphrase/);
 });
 
 test('each backup uses a fresh salt and IV', async () => {
-    const a = await app.encryptBackup(BACKUP, 'p'), b = await app.encryptBackup(BACKUP, 'p');
+    const a = await app.encryptBackup(BACKUP, 'twelve chars'), b = await app.encryptBackup(BACKUP, 'twelve chars');
     assert.notEqual(a.kdf.salt, b.kdf.salt);
     assert.notEqual(a.cipher.iv, b.cipher.iv);
 });
@@ -33,7 +33,36 @@ test('the API key file can carry the backup token and passphrase', () => {
     assert.deepEqual(plainList(res.updates.map(u => [u.id, u.value])), [['cbt', 'abcdef123456'], ['cbp', 'copper lantern tidal biscuit']]);
     const short = app.parseApiKeyCsv('setting,value\ncloud_backup_passphrase,short\n');
     assert.equal(short.updates.length, 0);
-    assert.match(short.invalid[0].reason, /8 to 200/);
+    assert.match(short.invalid[0].reason, /12 to 200/);
+    assert.equal(app.parseApiKeyCsv('setting,value\ncloud_backup_passphrase,elevenchars\n').updates.length, 0);
+});
+
+test('new backups need a passphrase of 12 or more characters', async () => {
+    await assert.rejects(app.encryptBackup(BACKUP, 'elevenchars'), /at least 12 characters/);
+    assert.equal((await app.encryptBackup(BACKUP, 'twelve chars')).format, 'portfolio-cloud-backup');
+});
+
+// Backups made before the 12-character minimum (8 was allowed) must still restore with their passphrase.
+test('a backup made with an older, shorter passphrase still opens', async () => {
+    const pass = 'eight ch', salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 600000 }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+    const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(BACKUP)));
+    const b64 = u => Buffer.from(u).toString('base64');
+    const old = { format: 'portfolio-cloud-backup', v: 1, gzip: false, kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations: 600000, salt: b64(salt) },
+                  cipher: { name: 'AES-GCM', iv: b64(iv) }, data: b64(data) };
+    assert.equal(await app.decryptBackup(old, pass), BACKUP);
+});
+
+test('a short passphrase pauses automatic backups, with the reason, and sends nothing', async () => {
+    const { app } = loadApp();
+    app.localStorage.setItem('cloud_backup_token', 'tok');
+    app.localStorage.setItem('cloud_backup_passphrase', 'eight ch');
+    let calls = 0;
+    app.fetch = async () => { calls++; return { ok: true, json: async () => ({}) }; };
+    await assert.rejects(app.runCloudBackup(BACKUP, false), /at least 12 characters/);
+    assert.equal(calls, 0);
+    assert.match(app.loadCloudBackupState().error, /at least 12 characters/);
 });
 
 test('the API key file can carry login hints by Estate account name', () => {

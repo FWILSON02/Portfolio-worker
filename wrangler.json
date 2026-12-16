@@ -3,6 +3,19 @@
   "main": "index.js",
   "compatibility_date": "2026-01-01",
   "kv_namespaces": [
-    { "binding": "BACKUPS", "id": "8fa578e622c24864bcf5866d65cf254c" }
+    {
+      "binding": "BACKUPS",
+      "id": "8fa578e622c24864bcf5866d65cf254c"
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "BACKUP_LIMITER",
+      "namespace_id": "1001",
+      "simple": {
+        "limit": 20,
+        "period": 60
+      }
+    }
   ]
 }
