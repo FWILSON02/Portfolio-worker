@@ -1,6 +1,7 @@
 // Cloudflare Worker for the portfolio app.
 // Interface the app uses:  GET /proxy?url=<encoded target URL>
 //                           PUT /backup, GET /backup[?day=YYYY-MM-DD], GET /backup/list  (encrypted cloud backup)
+//                           PUT /move (app, backup token), GET /move (Home Screen widget, any caller): see move.js
 //   • Forwards ONLY to Yahoo Finance, Twelve Data, Naver Finance, Marketstack and giltsyield.com (not an open proxy: the
 //     Worker URL is visible in the app, and an open proxy invites abuse that
 //     burns the free quota and gets Cloudflare's shared IPs blocked by Yahoo).
@@ -13,6 +14,8 @@
 //     secret BACKUP_TOKEN (Worker → Settings → Variables and Secrets); the app sends
 //     that token with every backup call. Without them /backup answers 501.
 // Deploy: merging to main in the GitHub repo redeploys it (Cloudflare Workers Builds is linked to the repo).
+
+import { moveGet, movePut } from './move.js';
 
 const ALLOWED_HOSTS = new Set([
   'query1.finance.yahoo.com',
@@ -99,6 +102,9 @@ async function backup(request, url, env, cors) {
 
 export default {
   async fetch(request, env) {
+    // The Home Screen widget's day move (see move.js): percentages only, open to any caller (the widget sends no Origin).
+    const path = new URL(request.url).pathname;
+    if (path === '/move' && request.method === 'GET') return moveGet(env);
     const origin = request.headers.get('Origin') || '';
     if (!ALLOWED_ORIGINS.has(origin)) return new Response('origin not allowed', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Vary': 'Origin' } });
     const CORS = corsFor(origin);
@@ -107,6 +113,13 @@ export default {
 
     const url = new URL(request.url);
     if (url.pathname === '/backup' || url.pathname === '/backup/list') return backup(request, url, env, CORS);
+    if (url.pathname === '/move' && request.method === 'PUT') {
+      if (!env || !env.BACKUPS || !env.BACKUP_TOKEN) return json(501, { error: 'not set up on the Worker' }, CORS);
+      const auth = request.headers.get('Authorization') || '';
+      if (!auth.startsWith('Bearer ') || !sameSecret(auth.slice(7), env.BACKUP_TOKEN)) return json(401, { error: 'wrong backup token' }, CORS);
+      const r = await movePut(request, env);
+      return new Response(r.body, { status: r.status, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
     if (request.method !== 'GET') return reply(405, 'method not allowed', CORS);
     if (url.pathname !== '/proxy') return reply(404, 'not found', CORS);
 
