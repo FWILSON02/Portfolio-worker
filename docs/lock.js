@@ -15,7 +15,7 @@ const LOCK_AFTER_MS = 5 * 60 * 1000;
 const APP_LOCK_DBS = ['portfolio-pf', 'portfolio-balances', 'portfolio-pay', 'portfolio-lifeadmin'];   // each has one store, 'kv'
 // localStorage keys that hold secrets or personal data. Everything else there is prices, caches and view settings.
 const APP_LOCK_SECRET_KEYS = ['estate_login_hints', 'cloud_backup_token', 'cloud_backup_passphrase', 'twelvedata_api_key',
-    'alphavantage_api_key', 'marketstack_api_key', 'giltsyield_api_key', 'giltsyield_snapshots_v1'];
+    'alphavantage_api_key', 'marketstack_api_key', 'giltsyield_api_key', 'giltsyield_snapshots_v1', 'move_snapshot_sent_v1'];
 const _alHkdfInfo = new TextEncoder().encode('portfolio-app-lock-v1');
 
 let _alKey = null;          // the data key while unlocked (a non-extractable CryptoKey)
