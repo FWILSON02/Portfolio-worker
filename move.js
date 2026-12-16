@@ -8,7 +8,7 @@
 //     s is the rest (cash, liquid pay, anything with no live price): it does not move.
 //     t = Yahoo ticker quoted in c (GBX, GBP or USD, as the app prices it), g = gilt ticker (priced from giltsyield.com with the key `gy` the app sends), n = the widget's label.
 //   GET /move  (the widget; no Origin, no token) returns only percentages:
-//       { pct, session, best: {n, pct}, worst: {n, pct}, bench: {n, pct, session}, open, at, snapAt }
+//       { pct, session, top: [{n, pct} × 3], best: {n, pct}, worst: {n, pct}, bench: {n, pct, session}, open, at, snapAt }
 //     Weights never leave the Worker: no per-holding contribution is returned, only each mover's own % move.
 //
 // The maths is the app's hero Today: each line's move from the previous session's close to the latest price, in £ (USD
@@ -156,6 +156,8 @@ export function computeMove(snap, quotes, gilts, nowMs) {
   return {
     pct: (nowT - prevT) / prevT, session: latest,
     best: row(rows[0]), worst: rows.length > 1 ? row(rows[rows.length - 1]) : null,
+    // The 3 holdings that moved the portfolio most today, up or down (by £ effect), each with its own % move.
+    top: [...rows].sort((x, y) => Math.abs(y.d) - Math.abs(x.d)).slice(0, 3).map(row),
     priced: groups.size, lines: snap.lines.length,
   };
 }
