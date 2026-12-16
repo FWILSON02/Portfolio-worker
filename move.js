@@ -173,7 +173,8 @@ export async function moveGet(env, nowMs = Date.now()) {
   const raw = env && env.BACKUPS ? await env.BACKUPS.get(SNAP_KEY) : null;
   let snap = null;
   try { snap = raw && JSON.parse(raw); } catch {}
-  if (!validSnapshot(snap)) return new Response(JSON.stringify({ error: 'no snapshot yet: open the app once' }), { status: 404, headers });
+  // 200, not 404: the iPhone refuses to add a widget whose first request gets a 4xx.
+  if (!validSnapshot(snap)) return new Response(JSON.stringify({ pending: true, error: 'no snapshot yet: open the app once' }), { status: 200, headers });
   const out = await cached('result:' + snap.at + ':' + Math.floor(nowMs / 1000 / RESULT_TTL), RESULT_TTL, async () => {
     const nowSec = Math.floor(nowMs / 1000);
     const tickers = new Set(snap.lines.filter(l => l.t).map(l => l.t));
@@ -191,7 +192,7 @@ export async function moveGet(env, nowMs = Date.now()) {
     const open = snap.lines.some(l => l.t && quotes[l.t] && quotes[l.t].open);
     return { ...m, bench: benchMove(quotes[BENCH.t], quotes['GBPUSD=X']), open, at: nowMs, snapAt: snap.at };
   });
-  if (!out) return new Response(JSON.stringify({ error: 'no prices' }), { status: 502, headers });
+  if (!out) return new Response(JSON.stringify({ error: 'no prices' }), { status: 503, headers });
   return new Response(JSON.stringify(out), { status: 200, headers });
 }
 

@@ -116,7 +116,8 @@ test('PUT /move needs the app\'s site and the backup token; GET /move is open an
   } finally { globalThis.fetch = realFetch; }
 });
 
-test('GET /move with no snapshot says to open the app', async () => {
+test('GET /move with no snapshot answers 200 and pending (a 4xx would stop the widget being added)', async () => {
   const r = await worker.fetch(new Request('https://w.example/move'), { BACKUPS: memoryKV() });
-  assert.equal(r.status, 404);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).pending, true);
 });
