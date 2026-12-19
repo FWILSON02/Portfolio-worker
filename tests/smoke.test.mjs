@@ -122,6 +122,23 @@ test('every screen renders with data, with no errors', { skip: !playwright && 'P
 
     for (const name of ['Investments', 'Estate', 'Cash Flow']) await tab(name);
 
+    // Estate's Assets card: opened, its rows (your share of the house and mortgage) add up to the card's vs 1m change.
+    await tab('Estate');
+    const assets = page.getByRole('button', { name: /^Assets/ });
+    await assets.scrollIntoViewIfNeeded();
+    await assets.click();
+    await settle();
+    const money = t => { const m = t.match(/([+\u2212])£([\d,]+)/); return m ? (m[1] === '+' ? 1 : -1) * +m[2].replace(/,/g, '') : 0; };
+    const card = assets.locator('xpath=..');
+    const head = money(await assets.innerText());
+    // Each row: name, tag, change, value. The change is the line before the value.
+    const rows = await card.locator(':scope > div').last().locator(':scope > div').allInnerTexts();
+    const changes = rows.map(t => t.split('\n').filter(Boolean)).filter(l => l.length >= 3).map(l => money(l[l.length - 2]));
+    assert.ok(changes.length >= 2, 'the Assets card should list the house and mortgage');
+    const rowSum = changes.reduce((x, y) => x + y, 0);
+    assert.ok(Math.abs(head - rowSum) <= 2, `Assets rows should add up to the vs 1m change (${rowSum} vs ${head})`);
+    await tab('Cash Flow');
+
     // Cash Flow's C&C avg switch: C&C's drift from Estate, with what left it outside the bills.
     await page.getByRole('switch', { name: 'C&C avg' }).click();
     await settle(); await check('Cash Flow Actual');
