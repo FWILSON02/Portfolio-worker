@@ -173,8 +173,42 @@ test('every screen renders with data, with no errors', { skip: !playwright && 'P
     await settle();
     [chip, table] = await moves();
     assert.ok(Math.abs(chip - table) <= 1, 'Custom: the chart\'s move ' + chip + ' should be the table\'s gain + money in ' + table + ' after the press ends');
+    // P (peak to now) and T (trough to now) set the range from the line's highest / lowest day to the latest day; the
+    // chart's move and the table must still agree, and the chip lights up.
+    for (const [name, label] of [['Peak to now', 'P'], ['Trough to now', 'T']]) {
+        const btn = page.getByRole('button', { name: name });
+        if (await btn.isDisabled()) continue;
+        await btn.click();
+        await settle();
+        await check('£ chart, ' + label);
+        assert.equal(await btn.getAttribute('aria-pressed'), 'true', label + ' should light up once tapped');
+        [chip, table] = await moves();
+        assert.ok(Math.abs(chip - table) <= 1, label + ': the chart\'s move ' + chip + ' should be the table\'s gain + money in ' + table);
+        if (label === 'P') assert.ok(chip <= 0, 'peak to now cannot be a rise: ' + chip);
+        if (label === 'T') assert.ok(chip >= 0, 'trough to now cannot be a fall: ' + chip);
+    }
     await page.getByRole('button', { name: 'Hide contributors' }).click();
     await page.getByRole('button', { name: '%', exact: true }).click();
+    await settle();
+    // % mode: P and T light up, and the four range chips stay on one line, clear of the Portfolio / S&P figures.
+    await page.getByRole('button', { name: 'Analyse' }).click();
+    await settle();
+    for (const name of ['Peak to now', 'Trough to now']) {
+        const btn = page.getByRole('button', { name: name });
+        if (await btn.isDisabled()) continue;
+        await btn.click();
+        await settle();
+        await check('% chart, ' + name);
+        assert.equal(await btn.getAttribute('aria-pressed'), 'true', name + ' should light up once tapped');
+    }
+    const fs0 = await page.getByRole('button', { name: 'From start' }).boundingBox();
+    const tBox = await page.getByRole('button', { name: 'Trough to now' }).boundingBox();
+    const figBoxes = [await page.locator('[data-range-total]').boundingBox(), await page.getByText('Portfolio', { exact: true }).boundingBox()];
+    const spx = page.getByText(/^SPXT £$/);
+    if (await spx.count()) figBoxes.push(await spx.boundingBox());
+    assert.ok(Math.abs(fs0.y - tBox.y) < 2 && fs0.height < 30, 'the range chips should sit on one line');
+    for (const f of figBoxes) assert.ok(tBox.y >= f.y + f.height || tBox.x + tBox.width <= f.x, 'the range chips should not overlap the figures');
+    await page.getByRole('button', { name: 'Hide contributors' }).click();
     await settle();
     await page.getByText('ISA', { exact: true }).first().click();
     await settle(1000); await check('holdings sheet');
