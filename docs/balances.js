@@ -1473,7 +1473,7 @@ function Chart(props) {
 
 function GroupCard(props) {
     var ui = useUI();
-    var g = props.group, latest = props.latest, prev = props.prev;
+    var g = props.group, latest = props.latest;
     var open = React.useState(false);
     var now = latest.groups[g.id] || 0;
     // Change against 1, 6 and 12 months earlier, in one row of three under the header (same periods as the hero).
@@ -1482,6 +1482,10 @@ function GroupCard(props) {
         var b = base ? (base.groups[g.id] || 0) : null;
         return { p: p, base: base, d: b == null ? null : now - b, pct: b == null ? null : pctChange(now, b) };
     });
+    // The rows compare with the same month as the "vs 1m" figure, at your share (e.g. half the house and mortgage), so
+    // they add up exactly to it and to the card's total. Fergus, 2026-12-19: Assets +£346 vs 1m with Home +£367,
+    // Volvo −£341 and Mortgage +£1,007 beneath it did not add up (rows were whole values against the previous point).
+    var prev = changes[0].base;
     var rows = props.accounts.filter(function (a) { return cardId(a) === g.id && (!a.closed || latest.values[a.id] != null); })
         .sort(function (x, y) { return g.groups.indexOf(x.group) - g.groups.indexOf(y.group); });   // current accounts, then cards
     var blur = props.privacy ? 'blur(6px)' : 'none';
@@ -1520,7 +1524,8 @@ function GroupCard(props) {
             function tagOf(a) { return a.closed ? null : a.appLinks.length ? 'LIVE' : (a.growth != null || loanReady(a.loan) || assetReady(a.asset) || termOf(a)) ? 'FORMULA' : null; }
             var anyTag = rows.some(tagOf);
             return rows.map(function (a) {
-                var v = latest.values[a.id] || 0, pv = prev ? (prev.values[a.id] || 0) : null;
+                var sh = a.share || 1;
+                var v = (latest.values[a.id] || 0) * sh, pv = prev ? (prev.values[a.id] || 0) * sh : null;
                 var shareNote = (isLiquid(a) !== !!g.liquid ? (isLiquid(a) ? ' · liquid' : ' · not liquid') : '');
                 // Tag like LIVE: the value follows the Investments tab (LIVE) or is worked out from a rate or loan terms (FORMULA).
                 var tag = tagOf(a);
@@ -1774,7 +1779,6 @@ function MainView(props) {
         );
     }
     var latest = series.length ? series[series.length - 1] : null;
-    var prev = series.length > 1 ? series[series.length - 2] : null;
     var stale = !state.lastExportAt || (Date.now() - state.lastExportAt) > 35 * 86400000;
     return E('div', { style: { padding: '12px 16px 0' } },
         E(MaturityBanner, { alerts: estateAlerts(state, todayISO()), privacy: props.privacy }),
@@ -1785,7 +1789,7 @@ function MainView(props) {
             CARDS.filter(function (g) {
                 return state.accounts.some(function (a) { return cardId(a) === g.id && (!a.closed || latest.values[a.id] != null); });
             }).map(function (g) {
-                return E(GroupCard, { key: g.id, group: g, series: series, latest: latest, prev: prev, accounts: state.accounts, privacy: props.privacy });
+                return E(GroupCard, { key: g.id, group: g, series: series, latest: latest, accounts: state.accounts, privacy: props.privacy });
             })
         ),
         E('button', { style: Object.assign(buttonStyle(ui, 'primary'), { width: '100%', fontSize: 15 }), onClick: props.onUpdate }, 'Update balances'),
