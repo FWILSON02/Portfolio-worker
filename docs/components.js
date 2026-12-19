@@ -1491,6 +1491,25 @@ const PortfolioChart = React.memo(function PortfolioChart({ data, timeframe, set
     const _cmpIdx = (hasData && _cmpDate) ? data.findIndex(d => d.date === _cmpDate) : -1;
     const canCompare = focusIdx != null && _cmpIdx >= 0 && _cmpIdx !== focusIdx;
     const segActive = canCompare && cmpMode === 'prev';
+    // Peak (P) and Trough (T): the highest / lowest point of the drawn line in the window -> the latest day (the fall from
+    // the top, the climb from the bottom). Each is set as a Custom range (that day = compared day, latest = pinned day), so
+    // it is lit while that exact range is showing and a press on the chart hands over to Custom. Off when the latest day is
+    // itself the peak / trough (nothing to show).
+    let peakIdx = -1, troughIdx = -1;
+    if (hasData) for (let i = 0; i < data.length; i++) {
+        const v = lineV(i);
+        if (v == null || !isFinite(v)) continue;
+        if (peakIdx < 0 || v > lineV(peakIdx)) peakIdx = i;
+        if (troughIdx < 0 || v < lineV(troughIdx)) troughIdx = i;
+    }
+    const lastIdx = hasData ? data.length - 1 : -1;
+    const canExt = idx => idx >= 0 && idx < lastIdx;
+    const extActive = idx => segActive && canExt(idx) && Math.min(_cmpIdx, focusIdx) === idx && Math.max(_cmpIdx, focusIdx) === lastIdx;
+    const showExt = idx => {
+        if (!canExt(idx)) return;
+        setPrevPinDate(data[idx].date); setPinDate(data[lastIdx].date); setCmpMode('prev'); setOtherOpen(false);
+    };
+    const peakActive = extActive(peakIdx), troughActive = extActive(troughIdx);
     const loIdx = segActive ? Math.min(_cmpIdx, focusIdx) : 0;
     const hiIdx = segActive ? Math.max(_cmpIdx, focusIdx) : focusIdx;
     let tableContrib = null;
@@ -1644,17 +1663,21 @@ const PortfolioChart = React.memo(function PortfolioChart({ data, timeframe, set
         const numCell = (txt, color, extra) => React.createElement('span', { style: Object.assign({
             fontFamily: mono, fontSize: 12, fontWeight: 700, textAlign: 'right',
             fontVariantNumeric: 'tabular-nums', color: color }, extra || {}) }, txt);
-        // Both chips are always drawn while the table is up. "Custom" is dimmed until a second day has been pressed,
-        // because until then there is nothing to compare against.
-        const chip = (label, active, onClick, disabled) => React.createElement('button', {
-            key: label, onClick: disabled ? undefined : onClick, disabled: !!disabled, 'aria-pressed': !!active, style: {
-            fontFamily: sys, fontSize: 10, fontWeight: 600, lineHeight: '12px', padding: '6px 10px', borderRadius: 5,
+        // The chips are always drawn while the table is up. "Custom" is dimmed until a second day has been pressed, and "P"
+        // / "T" (peak / trough to now) when the latest day is the peak / trough, because until then there is nothing to compare against.
+        const chip = (label, active, onClick, disabled, aria) => React.createElement('button', {
+            key: label, onClick: disabled ? undefined : onClick, disabled: !!disabled, 'aria-pressed': !!active,
+            'aria-label': aria || undefined, title: aria || undefined, style: {
+            // P and T are one letter, so they are drawn as narrow squares.
+            fontFamily: sys, fontSize: 10, fontWeight: 600, lineHeight: '12px', padding: label.length === 1 ? '6px 0' : '6px 8px',
+            minWidth: label.length === 1 ? 26 : undefined, whiteSpace: 'nowrap', flexShrink: 0, borderRadius: 5,
             border: '1px solid ' + (active ? lineCol + '55' : C.border), background: active ? lineCol + '14' : 'transparent',
             color: active ? lineCol : C.zinc600, cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.4 : 1 } }, label);
 
         // Header block: one grid, so the two figures share a column and the x can never push one of them sideways.
         //   row 1:  dates (length)              Portfolio  +x.xx%    x
-        //   row 2:  [From start] [Custom]   S&P £  +y.yy%    (x spans both rows)
+        //   row 2:                              S&P £      +y.yy%    (x spans rows 1-2; this row only when there is an S&P figure)
+        //   row 3:  [From start] [Custom] [P] [T]
         // The x is a 44x44 hit area (Apple's minimum); it reaches 14px into the card's padding so its glyph sits flush right.
         const spanTxt = fmtRangeSpan(T.startDate, T.endDate);
         const gcell = (key, col, row, style, txt) => React.createElement('span', { key: key, style: Object.assign({
@@ -1677,9 +1700,12 @@ const PortfolioChart = React.memo(function PortfolioChart({ data, timeframe, set
                          padding: 0, border: 'none', background: 'transparent', color: C.zinc500, fontSize: 16, lineHeight: '44px',
                          cursor: 'pointer', position: 'relative', zIndex: 2 }
             }, '✕'),
-            React.createElement('div', { key: 'chips', style: { gridColumn: 1, gridRow: 2, display: 'flex', alignItems: 'center', gap: 4, minHeight: 26 } },
+            // The range chips get a full-width line of their own under the figures (four chips beside the S&P figure ran into it).
+            React.createElement('div', { key: 'chips', style: { gridColumn: '1 / span 3', gridRow: spxRange != null ? 3 : 2, display: 'flex', alignItems: 'center', gap: 4, minHeight: 26 } },
                 chip('From start', !segActive, () => setCmpMode('start'), false),
-                chip('Custom', segActive, () => setCmpMode('prev'), !canCompare)),
+                chip('Custom', segActive && !peakActive && !troughActive, () => setCmpMode('prev'), !canCompare),
+                chip('P', peakActive, () => showExt(peakIdx), !canExt(peakIdx), 'Peak to now'),
+                chip('T', troughActive, () => showExt(troughIdx), !canExt(troughIdx), 'Trough to now')),
             spxRange != null ? gcell('sl', 2, 2, { fontFamily: mono, fontSize: 11, fontWeight: 600, color: C.blue, opacity: 0.9 }, spxLabel() + ' £') : null,
             spxRange != null ? gcell('sv', 3, 2, { fontFamily: mono, fontSize: 11, fontWeight: 600, color: C.blue, opacity: 0.9,
                 textAlign: 'right', fontVariantNumeric: 'tabular-nums', position: 'relative' },
