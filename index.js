@@ -1,7 +1,6 @@
 // Cloudflare Worker for the portfolio app.
 // Interface the app uses:  GET /proxy?url=<encoded target URL>
 //                           PUT /backup, GET /backup[?day=YYYY-MM-DD], GET /backup/list  (encrypted cloud backup)
-//                           PUT /move (app, backup token), GET /move (Home Screen widget, any caller): see move.js
 //   • Forwards ONLY to Yahoo Finance, Twelve Data, Naver Finance, Marketstack and giltsyield.com (not an open proxy: the
 //     Worker URL is visible in the app, and an open proxy invites abuse that
 //     burns the free quota and gets Cloudflare's shared IPs blocked by Yahoo).
@@ -15,8 +14,6 @@
 //     that token with every backup call. Without them /backup answers 501. Each IP gets BACKUP_LIMIT calls a minute
 //     (rate limit binding BACKUP_LIMITER in wrangler.json), so the token can't be guessed at speed.
 // Deploy: merging to main in the GitHub repo redeploys it (Cloudflare Workers Builds is linked to the repo).
-
-import { moveGet, movePut } from './move.js';
 
 const ALLOWED_HOSTS = new Set([
   'query1.finance.yahoo.com',
@@ -49,6 +46,7 @@ function reply(status, body, cors) {
 
 // ── Backups ──────────────────────────────────────────────────────────────────
 const BACKUP_MAX_BYTES = 20 * 1024 * 1024;     // KV holds up to 25 MB a value
+const RETIRED_MOVE_KEY = 'move:snapshot';
 const BACKUP_DAY_TTL = 90 * 24 * 60 * 60;      // one copy per day, kept 90 days; the latest is kept until replaced
 
 function json(status, obj, cors) {
@@ -63,7 +61,7 @@ function sameSecret(a, b) {
   return diff === 0;
 }
 
-// Token guessing: each caller (IP address) gets BACKUP_LIMIT calls a minute to /backup and PUT /move (both take BACKUP_TOKEN), right or wrong token, counted
+// Token guessing: each caller (IP address) gets BACKUP_LIMIT calls a minute to /backup, right or wrong token, counted
 // before the token is checked. The app needs a handful at most (a backup, or a restore list then one copy). Cloudflare's
 // rate limit binding counts per data centre and approximately, so it slows a guesser rather than stopping one outright; the
 // long random BACKUP_TOKEN is what makes guessing hopeless. Without the binding (BACKUP_LIMITER in wrangler.json) there is
@@ -116,6 +114,9 @@ async function backup(request, url, env, cors) {
     const day = new Date().toISOString().slice(0, 10);
     await env.BACKUPS.put('latest', body);
     await env.BACKUPS.put('day:' + day, body, { expirationTtl: BACKUP_DAY_TTL });
+    // The removed Home Screen widget (PRs #144-#145) left one unencrypted record here: holding shares and the giltsyield
+    // key. The next backup deletes it; the check is one read, and the delete happens once. Safe to drop after Jan 2027.
+    if (await env.BACKUPS.get(RETIRED_MOVE_KEY) != null) await env.BACKUPS.delete(RETIRED_MOVE_KEY);
     return json(200, { ok: true, day, bytes: body.length }, cors);
   }
   return reply(405, 'method not allowed', cors);
@@ -123,9 +124,6 @@ async function backup(request, url, env, cors) {
 
 export default {
   async fetch(request, env) {
-    // The Home Screen widget's day move (see move.js): percentages only, open to any caller (the widget sends no Origin).
-    const path = new URL(request.url).pathname;
-    if (path === '/move' && request.method === 'GET') return moveGet(env);
     const origin = request.headers.get('Origin') || '';
     if (!ALLOWED_ORIGINS.has(origin)) return new Response('origin not allowed', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Vary': 'Origin' } });
     const CORS = corsFor(origin);
@@ -134,15 +132,6 @@ export default {
 
     const url = new URL(request.url);
     if (url.pathname === '/backup' || url.pathname === '/backup/list') return backup(request, url, env, CORS);
-    if (url.pathname === '/move' && request.method === 'PUT') {
-      if (!env || !env.BACKUPS || !env.BACKUP_TOKEN) return json(501, { error: 'not set up on the Worker' }, CORS);
-      // Same token as /backup, so the same per-IP limit (one shared count) before it is checked.
-      if (await backupRateLimited(request, env)) return tooMany(CORS);
-      const auth = request.headers.get('Authorization') || '';
-      if (!auth.startsWith('Bearer ') || !sameSecret(auth.slice(7), env.BACKUP_TOKEN)) return json(401, { error: 'wrong backup token' }, CORS);
-      const r = await movePut(request, env);
-      return new Response(r.body, { status: r.status, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
-    }
     if (request.method !== 'GET') return reply(405, 'method not allowed', CORS);
     if (url.pathname !== '/proxy') return reply(404, 'not found', CORS);
 

@@ -41,6 +41,7 @@ function memoryKV() {
     return { map: m,
              get: async k => (m.has(k) ? m.get(k) : null),
              put: async (k, v) => { m.set(k, v); },
+             delete: async k => { m.delete(k); },
              list: async ({ prefix }) => ({ keys: [...m.keys()].filter(k => k.startsWith(prefix)).map(name => ({ name })), list_complete: true }) };
 }
 const ENC = JSON.stringify({ format: 'portfolio-cloud-backup', v: 1, data: 'c2NyYW1ibGVk' });
@@ -124,13 +125,13 @@ test('backup: wrangler.json binds BACKUP_LIMITER with the limit index.js documen
     assert.ok(maj > 4 || (maj === 4 && min >= 36), 'wrangler must be ^4.36.0 or later in package.json');
 });
 
-test('PUT /move (same token) shares the backup rate limit; GET /move for the widget is not limited', async () => {
-    const env = { BACKUPS: memoryKV(), BACKUP_TOKEN: 's3cret', BACKUP_LIMITER: limiter(2) };
-    const wrong = { Authorization: 'Bearer guess', 'CF-Connecting-IP': '203.0.113.5' };
-    assert.equal((await call(env, '/backup', { headers: wrong })).status, 401);
-    assert.equal((await call(env, '/move', { method: 'PUT', body: '{}', headers: wrong })).status, 401);
-    assert.equal((await call(env, '/move', { method: 'PUT', body: '{}', headers: wrong })).status, 429);
-    const before = env.BACKUP_LIMITER.keys.length;
-    await worker.fetch(new Request('https://w.example/move'), env);
-    assert.equal(env.BACKUP_LIMITER.keys.length, before);
+test('the removed widget endpoint is gone, and a backup clears the record it left', async () => {
+    const env = { BACKUPS: memoryKV(), BACKUP_TOKEN: 's3cret' };
+    await env.BACKUPS.put('move:snapshot', '{"v":1}');
+    assert.equal((await worker.fetch(new Request('https://w.example/move'), env)).status, 403);
+    assert.equal((await call(env, '/move', { method: 'PUT', body: '{}', headers: { Authorization: 'Bearer s3cret' } })).status, 405);
+    const enc = JSON.stringify({ format: 'portfolio-cloud-backup', data: 'abc' });
+    assert.equal((await call(env, '/backup', { method: 'PUT', body: enc, headers: { Authorization: 'Bearer s3cret' } })).status, 200);
+    assert.equal(await env.BACKUPS.get('move:snapshot'), null);
+    assert.equal(await env.BACKUPS.get('latest'), enc, 'the backup itself is stored as before');
 });
