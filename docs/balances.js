@@ -1163,12 +1163,12 @@ function axisLabel(v, step, top) {
 
 function Segmented(props) {
     var ui = useUI();
-    return E('div', { style: { display: 'flex', background: 'rgba(0,0,0,0.3)', borderRadius: 9, padding: 2, gap: 2 } },
+    return E('div', { style: { display: 'flex', background: 'rgba(0,0,0,0.3)', borderRadius: 9, padding: 2, gap: props.tight ? 0 : 2 } },
         props.options.map(function (o) {
             var on = o.id === props.value;
             return E('button', {
                 key: o.id, onClick: function () { props.onChange(o.id); },
-                style: { border: 'none', borderRadius: 7, padding: props.tight ? '5px 7px' : '5px 10px', fontFamily: ui.sys, fontSize: 12, fontWeight: 600,
+                style: { border: 'none', borderRadius: 7, padding: props.tight ? '5px 6px' : '5px 10px', fontFamily: ui.sys, fontSize: 12, fontWeight: 600,
                          background: on ? 'rgba(255,255,255,0.10)' : 'transparent', color: on ? ui.C.white : ui.C.zinc600, cursor: 'pointer', whiteSpace: 'nowrap' }
             }, o.label);
         })
@@ -1176,7 +1176,7 @@ function Segmented(props) {
 }
 
 var METRICS = [{ id: 'total', label: 'Total' }, { id: 'liquid', label: 'Liquid' }, { id: 'cash', label: 'C&C' }];
-var RANGES = [{ id: '3M', label: '3M', months: 3 }, { id: '6M', label: '6M', months: 6 }, { id: '1Y', label: '1Y', months: 12 }, { id: '3Y', label: '3Y', months: 36 }, { id: 'ALL', label: 'All', months: null }];
+var RANGES = [{ id: '3M', label: '3M', months: 3 }, { id: '6M', label: '6M', months: 6 }, { id: 'YTD', label: 'YTD', ytd: true }, { id: '1Y', label: '1Y', months: 12 }, { id: '3Y', label: '3Y', months: 36 }, { id: 'ALL', label: 'All', months: null }];
 var CMP_MODES = [{ id: 'prev', label: 'Month before' }, { id: 'start', label: 'From start' }, { id: 'custom', label: 'Custom' }];
 var LINE_COLS = ['#60a5fa', '#f472b6', '#fbbf24'];
 
@@ -1258,7 +1258,10 @@ function Chart(props) {
     var all = props.series;
     var last = all[all.length - 1];
     var r = RANGES.find(function (x) { return x.id === range; });
-    var pts = r.months == null ? all : all.filter(function (p) { return monthIndex(p.month) >= monthIndex(last.month) - r.months; });
+    // YTD runs from the December before the latest entry's year, so January's change counts. It goes by the latest entry,
+    // not today's date: on 1 January, before January is entered, it still shows the year just ended, not a lone dot.
+    var months = r.ytd ? monthIndex(last.month) % 12 + 1 : r.months;
+    var pts = months == null ? all : all.filter(function (p) { return monthIndex(p.month) >= monthIndex(last.month) - months; });
     var byMonth = {};
     all.forEach(function (p, i) { byMonth[p.month] = i; });
     function inRange(mk) { return mk && pts.some(function (p) { return p.month === mk; }); }
@@ -1355,7 +1358,7 @@ function Chart(props) {
     var maxAbs = bd ? Math.max.apply(null, bd.rows.map(function (g) { return Math.abs(g.d); }).concat([1])) : 1;
 
     return E('div', { style: cardStyle(ui, { borderRadius: 20, padding: '16px 18px 12px', marginBottom: 12 }) },
-        // Tight padding so Total / Liquid / C&C and the ranges share one row on a 320px phone; they wrap below that.
+        // Tight padding so Total / Liquid / C&C and the six ranges share one row on an iPhone 17 (402px); they wrap on narrower phones.
         E('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 } },
             E(Segmented, { options: METRICS, value: metric, onChange: changeMetric, tight: true }),
             E(Segmented, { options: RANGES, value: range, onChange: function (v) { rState[1](v); reset(); }, tight: true })
