@@ -122,8 +122,16 @@ test('every screen renders with data, with no errors', { skip: !playwright && 'P
 
     for (const name of ['Investments', 'Estate', 'Cash Flow']) await tab(name);
 
-    // Estate's Assets card: opened, its rows (your share of the house and mortgage) add up to the card's vs 1m change.
+    // Estate's chart: the six ranges share one row with Total / Liquid / C&C on an iPhone 17, and YTD draws.
     await tab('Estate');
+    const estate = page.locator('[data-tab-screen="estate"]');
+    const ytd = estate.getByRole('button', { name: 'YTD', exact: true });
+    const [ytdBox, totalBox] = [await ytd.boundingBox(), await estate.getByRole('button', { name: 'Total', exact: true }).boundingBox()];
+    assert.ok(Math.abs(ytdBox.y - totalBox.y) < 2, 'the Estate ranges should sit on one row with Total / Liquid / C&C');
+    await ytd.click();
+    await settle(); await check('Estate YTD');
+
+    // Estate's Assets card: opened, its rows (your share of the house and mortgage) add up to the card's vs 1m change.
     const assets = page.getByRole('button', { name: /^Assets/ });
     await assets.scrollIntoViewIfNeeded();
     await assets.click();
